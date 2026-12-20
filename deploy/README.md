@@ -51,6 +51,10 @@ podman compose exec postgres psql -U omega -d omega -c "SELECT ST_AsGeoJSON(ST_S
 
 The SQL example uses longitude then latitude and should return a GeoJSON point and distance 5. An existing PostgreSQL volume skips first-boot scripts. After rebuilding, enable each missing extension with `CREATE EXTENSION IF NOT EXISTS vector;` and `CREATE EXTENSION IF NOT EXISTS postgis;` in the target database. Provision the `airflow` and `mlflow` databases if absent.
 
+## Native PostgreSQL branches
+
+For isolated experiments on a Linux Podman host, follow the [Neon installation and operations guide](neon/README.md). Seed a separate PostgreSQL parent from `legal_cases` once. Then use `omega create experiment/maps --ttl 24h` for a writable copy-on-write timeline paired with a lakeFS branch. The existing PostgreSQL service stays online. The portable logical checkpoint workflow remains available.
+
 ## Kafka tiering
 
 The [Aiven 1.2.1 plugin](https://github.com/Aiven-Open/tiered-storage-for-apache-kafka/releases/tag/v1.2.1) loads from a separate classpath. The build verifies both downloads. Active logs, cluster state and the remote metadata topic stay on `kafka-data`. Closed segments, manifests and indexes upload to the `kafka` bucket. Keep both storage tiers together. The default `omega-events` topic has one partition, replication factor one, an hour of local retention and seven days total. A later write rolls a segment at five minutes or 16 MiB. A quiet topic may have no remote objects.

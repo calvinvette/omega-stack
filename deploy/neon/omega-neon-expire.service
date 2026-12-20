@@ -1,0 +1,9 @@
+[Unit]
+Description=Stop expired Omega Neon computes without dropping data
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/omega expire
+TimeoutStartSec=15min
