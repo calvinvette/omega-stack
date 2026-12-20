@@ -1,0 +1,40 @@
+# Cluster-internal service ports. Host loopback mappings belong to Compose.
+ports:
+  postgres: [5432]
+  rustfs: [9000, 9001]
+  lakefs: [8000]
+  delta-sharing: [8085]
+  opensharing: [8090]
+  kafka: [29092, 9093]
+  neo4j: [7474, 7687]
+  mlflow: [5000]
+  unity-catalog: [8080]
+  spark-master: [7077, 8080]
+  spark-worker: [8081]
+  spark-connect: [15002, 7078, 7079]
+  airflow-webserver: [8080]
+  pipeline: [8000]
+  web: [3000]
+claims:
+  postgres-data: 10Gi
+  rustfs-data: 50Gi
+  lakefs-data: 2Gi
+  opensharing-data: 2Gi
+  kafka-data: 10Gi
+  neo4j-data: 10Gi
+  unity-catalog-db: 2Gi
+  unity-catalog-data: 5Gi
+  airflow-logs: 5Gi
+# A single node can use ReadWriteOnce if all Airflow pods are co-located.
+airflowAccess: ReadWriteMany
+sharingFileEndpoint: http://lakefs:8000
+openSharingUrl: http://opensharing:8090
+openSharingFileEndpoint: http://rustfs:9000
+# Do not start clients until their bootstrap jobs have succeeded.
+stages:
+  - [postgres, rustfs, neo4j, unity-catalog]
+  - [rustfs-init, airflow-init]
+  - [lakefs, kafka, mlflow, spark-master, opensharing]
+  - [branch-init, kafka-init, spark-worker]
+  - [delta-sharing, spark-connect]
+  - [airflow-scheduler, airflow-webserver, pipeline, web]

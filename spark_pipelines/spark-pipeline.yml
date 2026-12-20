@@ -1,0 +1,7 @@
+name: omega_delta_pipeline
+libraries:
+  - glob:
+      include: transformations/**
+storage: s3a://lakehouse/checkpoints/omega
+catalog: spark_catalog
+database: default

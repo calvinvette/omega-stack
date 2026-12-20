@@ -1,0 +1,486 @@
+[
+  {
+    "key": "POSTGRES_PASSWORD",
+    "description": "Password for the PostgreSQL superuser used by Airflow, MLflow, and the application databases.",
+    "default": "changeme-postgres",
+    "example": "changeme-postgres",
+    "likely_local_values": [
+      "A long unique local password"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate locally; it does not need to match an external service."
+  },
+  {
+    "key": "NEO4J_PASSWORD",
+    "description": "Neo4j password; Neo4j requires at least eight characters.",
+    "default": "changeme-neo4j",
+    "example": "changeme-neo4j",
+    "likely_local_values": [
+      "A unique password of at least eight characters"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate locally."
+  },
+  {
+    "key": "RUSTFS_ACCESS_KEY",
+    "description": "RustFS S3 access key used by Spark, MLflow, Kafka, and bucket initialization.",
+    "default": "rustfsadmin",
+    "example": "example-access-key",
+    "likely_local_values": [
+      "rustfsadmin",
+      "A local project-specific access key"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Choose a local S3 access key; keep it synchronized for all stack clients."
+  },
+  {
+    "key": "RUSTFS_SECRET_KEY",
+    "description": "RustFS S3 secret key used by Spark, MLflow, Kafka, and bucket initialization.",
+    "default": "changeme-rustfs",
+    "example": "changeme-rustfs",
+    "likely_local_values": [
+      "A long unique local secret"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate locally."
+  },
+  {
+    "key": "RUSTFS_LAKEHOUSE_BUCKET",
+    "description": "RustFS bucket containing Delta Lake tables, checkpoints, and the Spark warehouse.",
+    "default": "lakehouse",
+    "example": "lakehouse",
+    "likely_local_values": [
+      "lakehouse"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a valid lowercase S3 bucket name."
+  },
+  {
+    "key": "RUSTFS_MLFLOW_BUCKET",
+    "description": "RustFS bucket containing MLflow artifacts.",
+    "default": "mlflow",
+    "example": "mlflow",
+    "likely_local_values": [
+      "mlflow"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a valid lowercase S3 bucket name."
+  },
+  {
+    "key": "RUSTFS_KAFKA_BUCKET",
+    "description": "Dedicated RustFS bucket for Kafka log segments and indexes.",
+    "default": "kafka",
+    "example": "kafka",
+    "likely_local_values": [
+      "kafka"
+    ],
+    "required": false,
+    "sensitive": false,
+    "obtain_from": "Choose a valid lowercase S3 bucket name before starting Kafka."
+  },
+  {
+    "key": "KAFKA_TOPIC",
+    "description": "Initial Kafka topic with RustFS tiering enabled.",
+    "default": "omega-events",
+    "example": "omega-events",
+    "likely_local_values": ["omega-events"],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a Kafka topic name."
+  },
+  {
+    "key": "KAFKA_PORT",
+    "description": "Host loopback port advertised to Kafka clients.",
+    "default": "9092",
+    "example": "9092",
+    "likely_local_values": [
+      "9092",
+      "19092"
+    ],
+    "required": false,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "MLFLOW_PORT",
+    "description": "Host loopback port for the MLflow tracking UI.",
+    "default": "5000",
+    "example": "5000",
+    "likely_local_values": [
+      "5000"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "MLFLOW_FLASK_SERVER_SECRET_KEY",
+    "description": "Secret used by MLflow for session signing.",
+    "default": "changeme-mlflow",
+    "example": "changeme-mlflow",
+    "likely_local_values": [
+      "A random local string"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate locally."
+  },
+  {
+    "key": "AIRFLOW_ADMIN_USERNAME",
+    "description": "Initial Airflow web administrator username.",
+    "default": "admin",
+    "example": "admin",
+    "likely_local_values": [
+      "admin"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local administrator name."
+  },
+  {
+    "key": "AIRFLOW_ADMIN_PASSWORD",
+    "description": "Initial Airflow web administrator password.",
+    "default": "changeme-airflow",
+    "example": "changeme-airflow",
+    "likely_local_values": [
+      "A unique local password"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate locally. It is used only while creating the initial user."
+  },
+  {
+    "key": "AIRFLOW_ADMIN_EMAIL",
+    "description": "Email associated with the initial Airflow administrator.",
+    "default": "admin@example.test",
+    "example": "admin@example.test",
+    "likely_local_values": [
+      "admin@example.test",
+      "Your local development email"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an address accepted by Airflow; it is not contacted by this stack."
+  },
+  {
+    "key": "AIRFLOW__WEBSERVER__SECRET_KEY",
+    "description": "Airflow webserver and API signing secret.",
+    "default": "changeme-airflow-web",
+    "example": "changeme-airflow-web",
+    "likely_local_values": [
+      "A stable random string"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate once and preserve it across stack restarts."
+  },
+  {
+    "key": "AIRFLOW__CORE__FERNET_KEY",
+    "description": "Airflow Fernet key for encrypting connection passwords.",
+    "default": "changeme-airflow-fernet",
+    "example": "changeme-airflow-fernet",
+    "likely_local_values": [
+      "A base64 Fernet key"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generate with Python's cryptography Fernet.generate_key and preserve it."
+  },
+  {
+    "key": "AIRFLOW_PORT",
+    "description": "Host loopback port for the Airflow webserver.",
+    "default": "8088",
+    "example": "8088",
+    "likely_local_values": [
+      "8088"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "UNITY_CATALOG_PORT",
+    "description": "Host loopback port for the Unity Catalog API.",
+    "default": "8080",
+    "example": "8080",
+    "likely_local_values": [
+      "8080"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "SPARK_MASTER_UI_PORT",
+    "description": "Host loopback port for the Spark master UI.",
+    "default": "8081",
+    "example": "8081",
+    "likely_local_values": [
+      "8081"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "SPARK_WORKER_CORES",
+    "description": "CPU cores exposed by the local Spark worker.",
+    "default": "2",
+    "example": "2",
+    "likely_local_values": [
+      "1",
+      "2",
+      "4"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a value below the host resources assigned to Podman."
+  },
+  {
+    "key": "SPARK_WORKER_MEMORY",
+    "description": "Memory exposed by the local Spark worker, such as 2g.",
+    "default": "2g",
+    "example": "2g",
+    "likely_local_values": [
+      "1g",
+      "2g",
+      "4g"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a value below the host resources assigned to Podman."
+  },
+  {
+    "key": "NEO4J_HTTP_PORT",
+    "description": "Host loopback port for Neo4j Browser.",
+    "default": "7474",
+    "example": "7474",
+    "likely_local_values": [
+      "7474"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "NEO4J_BOLT_PORT",
+    "description": "Host loopback port for Neo4j Bolt.",
+    "default": "7687",
+    "example": "7687",
+    "likely_local_values": [
+      "7687"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "RUSTFS_API_PORT",
+    "description": "Host loopback port for the RustFS S3 API.",
+    "default": "9000",
+    "example": "9000",
+    "likely_local_values": [
+      "9000"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "RUSTFS_CONSOLE_PORT",
+    "description": "Host loopback port for the RustFS console.",
+    "default": "9001",
+    "example": "9001",
+    "likely_local_values": [
+      "9001"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Use an available local port."
+  },
+  {
+    "key": "POSTGRES_USER",
+    "description": "Initial PostgreSQL owner and local administration role.",
+    "default": "omega",
+    "example": "omega",
+    "likely_local_values": [
+      "omega"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "POSTGRES_DB",
+    "description": "Source database for the main branch.",
+    "default": "omega",
+    "example": "omega",
+    "likely_local_values": [
+      "omega"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "POSTGRES_PORT",
+    "description": "Host PostgreSQL port.",
+    "default": "5432",
+    "example": "5432",
+    "likely_local_values": [
+      "5432"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "RUSTFS_BRANCH_BUCKET",
+    "description": "Exclusive backing bucket for the lakeFS repository.",
+    "default": "omega-branches",
+    "example": "omega-branches",
+    "likely_local_values": [
+      "omega-branches"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "LAKEFS_ACCESS_KEY",
+    "description": "Admin access ID for lakeFS and its S3 gateway.",
+    "default": "changeme-access",
+    "example": "changeme-access",
+    "likely_local_values": [
+      "Random URL-safe value"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generated by config-manager init."
+  },
+  {
+    "key": "LAKEFS_SECRET_KEY",
+    "description": "Admin secret for lakeFS and its S3 gateway.",
+    "default": "changeme-secret",
+    "example": "changeme-secret",
+    "likely_local_values": [
+      "Random URL-safe value"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generated by config-manager init."
+  },
+  {
+    "key": "LAKEFS_ENCRYPTION_SECRET",
+    "description": "Persistent key protecting lakeFS metadata. Retain with backups.",
+    "default": "changeme-encryption",
+    "example": "changeme-encryption",
+    "likely_local_values": [
+      "Random URL-safe value"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generated by config-manager init."
+  },
+  {
+    "key": "LAKEFS_PORT",
+    "description": "Host lakeFS API, console and S3 gateway port.",
+    "default": "8000",
+    "example": "8000",
+    "likely_local_values": [
+      "8000"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "SHARING_TOKEN",
+    "description": "Bearer token for the read-only Delta Sharing service.",
+    "default": "changeme-token",
+    "example": "changeme-token",
+    "likely_local_values": [
+      "Random URL-safe value"
+    ],
+    "required": true,
+    "sensitive": true,
+    "obtain_from": "Generated by config-manager init."
+  },
+  {
+    "key": "SHARING_PORT",
+    "description": "Host Delta Sharing port.",
+    "default": "8085",
+    "example": "8085",
+    "likely_local_values": [
+      "8085"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "SHARING_FILE_ENDPOINT",
+    "description": "Optional S3 gateway URL reachable by recipients. Defaults to host loopback for Compose.",
+    "default": "",
+    "example": "",
+    "likely_local_values": [
+      "http://127.0.0.1:8000"
+    ],
+    "required": false,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  },
+  {
+    "key": "OPENSHARING_PORT", "description": "OpenSharing Server host port.",
+    "default": "8090", "example": "8090", "required": true, "sensitive": false,
+    "likely_local_values": ["8090"], "obtain_from": "Choose an available port."
+  },
+  {
+    "key": "OPENSHARING_PUBLIC_URL", "description": "Origin used by OpenSharing activation links.",
+    "default": "http://127.0.0.1:8090", "example": "http://127.0.0.1:8090", "required": true, "sensitive": false,
+    "likely_local_values": ["http://127.0.0.1:8090"], "obtain_from": "Match the recipient-facing host and port."
+  },
+  {
+    "key": "OPENSHARING_ADMIN_TOKEN", "description": "Private OpenSharing provider token. Never distribute to recipients.",
+    "default": "changeme-provider", "example": "changeme-provider", "required": true, "sensitive": true,
+    "likely_local_values": ["Generated local secret"], "obtain_from": "Generated by config-manager init."
+  },
+  {
+    "key": "OPENSHARING_TABLE_URI", "description": "Delta root of the approved RustFS table.",
+    "default": "s3://lakehouse/warehouse/pipeline_smoke", "example": "s3://lakehouse/warehouse/pipeline_smoke", "required": true, "sensitive": false,
+    "likely_local_values": ["s3://lakehouse/warehouse/pipeline_smoke"], "obtain_from": "Use the Delta table location in Spark."
+  },
+  {
+    "key": "OPENSHARING_FILE_ENDPOINT", "description": "Recipient-facing RustFS S3 endpoint for OpenSharing file URLs.",
+    "default": "http://127.0.0.1:9000", "example": "http://127.0.0.1:9000", "required": true, "sensitive": false,
+    "likely_local_values": ["http://127.0.0.1:9000"], "obtain_from": "Match the published RustFS S3 origin."
+  },
+  {
+    "key": "OPENSHARING_READ_ID", "description": "Optional RustFS access ID restricted to the shared table.",
+    "default": "", "example": "", "required": false, "sensitive": true,
+    "likely_local_values": ["Read-only access ID"], "obtain_from": "Create a separate RustFS reader identity."
+  },
+  {
+    "key": "OPENSHARING_READ_SECRET", "description": "Optional secret for the restricted RustFS reader.",
+    "default": "", "example": "", "required": false, "sensitive": true,
+    "likely_local_values": ["Read-only secret"], "obtain_from": "Use the matching scoped RustFS secret."
+  },
+  {
+    "key": "WEB_PORT",
+    "description": "Host status page port.",
+    "default": "3000",
+    "example": "3000",
+    "likely_local_values": [
+      "3000"
+    ],
+    "required": true,
+    "sensitive": false,
+    "obtain_from": "Choose a local deployment value before first startup."
+  }
+]

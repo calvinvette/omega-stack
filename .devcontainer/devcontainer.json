@@ -1,0 +1,22 @@
+{
+  "name": "omega-stack",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22",
+      "nvmInstallPath": "/usr/local/share/nvm"
+    },
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "github.copilot",
+        "tanishqkancharla.opencode-vscode"
+      ]
+    }
+  },
+  "postCreateCommand": "command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh; command -v lefthook >/dev/null || true"
+}

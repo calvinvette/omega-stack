@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+.tools/
+__pycache__/
+*.py[cod]
+*.share
+*.dump
+*.pem
+*.key
+data/
+.state/
+.DS_Store
+.ruff_cache/
+.coverage
+*.egg-info/

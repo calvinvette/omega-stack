@@ -1,0 +1,479 @@
+name: omega-stack
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: deploy/Airflow.Containerfile
+  image: omega-stack-airflow:local
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-omega}:${POSTGRES_PASSWORD:?missing_POSTGRES_PASSWORD}@postgres/airflow
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:?missing_AIRFLOW_WEB_SECRET_KEY}
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?missing_AIRFLOW_FERNET_KEY}
+    AIRFLOW_CONN_SPARK_DEFAULT: spark-connect://spark-connect:15002
+    AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-admin}
+    AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?missing_AIRFLOW_ADMIN_PASSWORD}
+    AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-admin@example.test}
+    AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+    AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+    MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
+    RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+    RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+    RUSTFS_LAKEHOUSE_BUCKET: ${RUSTFS_LAKEHOUSE_BUCKET:-lakehouse}
+  volumes:
+    - airflow-logs:/opt/airflow/logs
+
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: deploy/Postgres.Containerfile
+    image: omega-stack-postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-omega}
+      POSTGRES_USER: ${POSTGRES_USER:-omega}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing_POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-omega} -d ${POSTGRES_DB:-omega}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rustfs:
+    image: docker.io/rustfs/rustfs:1.0.7-glibc
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+      RUSTFS_OBS_LOGGER_LEVEL: info
+    ports:
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  rustfs-init:
+    image: docker.io/amazon/aws-cli:2.27.49
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for bucket in "$$RUSTFS_LAKEHOUSE_BUCKET" "$$RUSTFS_MLFLOW_BUCKET" "$$RUSTFS_KAFKA_BUCKET" "$$RUSTFS_BRANCH_BUCKET"; do
+          aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" 2>/dev/null ||
+            aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$bucket"
+        done
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      RUSTFS_LAKEHOUSE_BUCKET: ${RUSTFS_LAKEHOUSE_BUCKET:-lakehouse}
+      RUSTFS_MLFLOW_BUCKET: ${RUSTFS_MLFLOW_BUCKET:-mlflow}
+      RUSTFS_BRANCH_BUCKET: ${RUSTFS_BRANCH_BUCKET:-omega-branches}
+      RUSTFS_KAFKA_BUCKET: ${RUSTFS_KAFKA_BUCKET:-kafka}
+    depends_on:
+      rustfs:
+        condition: service_healthy
+
+  lakefs:
+    image: docker.io/treeverse/lakefs:1.89.0
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${LAKEFS_PORT:-8000}:8000"
+    environment:
+      LAKEFS_DATABASE_TYPE: local
+      LAKEFS_DATABASE_LOCAL_PATH: /home/lakefs/data/metadata
+      LAKEFS_AUTH_ENCRYPT_SECRET_KEY: ${LAKEFS_ENCRYPTION_SECRET:?required}
+      LAKEFS_INSTALLATION_USER_NAME: admin
+      LAKEFS_INSTALLATION_ACCESS_KEY_ID: ${LAKEFS_ACCESS_KEY:?required}
+      LAKEFS_INSTALLATION_SECRET_ACCESS_KEY: ${LAKEFS_SECRET_KEY:?required}
+      LAKEFS_BLOCKSTORE_TYPE: s3
+      LAKEFS_BLOCKSTORE_S3_ENDPOINT: http://rustfs:9000
+      LAKEFS_BLOCKSTORE_S3_REGION: us-east-1
+      LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE: "true"
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?required}
+      LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?required}
+      LAKEFS_STATS_ENABLED: "false"
+      GOMEMLIMIT: 128MiB
+    volumes:
+      - lakefs-data:/home/lakefs/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/_health"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  branch-init:
+    build:
+      context: .
+      dockerfile: deploy/Tools.Containerfile
+    image: omega-tools:local
+    command: ["init"]
+    environment:
+      <<: &lake-client
+        LAKEFS_ENDPOINT: http://lakefs:8000
+        LAKEFS_ACCESS_KEY: ${LAKEFS_ACCESS_KEY:?required}
+        LAKEFS_SECRET_KEY: ${LAKEFS_SECRET_KEY:?required}
+        AWS_EC2_METADATA_DISABLED: "true"
+        TOKIO_WORKER_THREADS: "2"
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-omega}
+      PGDATABASE: ${POSTGRES_DB:-omega}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?required}
+      RUSTFS_BRANCH_BUCKET: ${RUSTFS_BRANCH_BUCKET:-omega-branches}
+    depends_on:
+      lakefs:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  opensharing:
+    build:
+      context: .
+      dockerfile: deploy/OpenSharing.Containerfile
+    image: omega-stack-opensharing:0.1.1
+    ports:
+      - "127.0.0.1:${OPENSHARING_PORT:-8090}:8090"
+    environment:
+      SERVER_PORT: "8090"
+      SERVER_PUBLIC_URL: ${OPENSHARING_PUBLIC_URL:-http://127.0.0.1:8090}
+      OPENSHARING_ADMIN_TOKEN: ${OPENSHARING_ADMIN_TOKEN:?required}
+      OPENSHARING_TABLE_URI: ${OPENSHARING_TABLE_URI:-s3://lakehouse/warehouse/pipeline_smoke}
+      OPENSHARING_S3_ENDPOINT: http://rustfs:9000
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL_S3: ${OPENSHARING_FILE_ENDPOINT:-http://127.0.0.1:9000}
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_ACCESS_KEY_ID: ${OPENSHARING_READ_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${OPENSHARING_READ_SECRET:-}
+    volumes:
+      - opensharing-data:/var/lib/opensharing
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os, urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8090/api/1.0/opensharing/provider/shares', headers={'Authorization':'Bearer '+os.environ['OPENSHARING_ADMIN_TOKEN']}), timeout=5)"]
+      interval: 20s
+      timeout: 8s
+      retries: 10
+      start_period: 30s
+
+  delta-sharing:
+    image: omega-tools:local
+    entrypoint: ["python", "sharing.py"]
+    environment:
+      <<: *lake-client
+      SHARING_TOKEN: ${SHARING_TOKEN:?required}
+      SHARING_FILE_ENDPOINT: ${SHARING_FILE_ENDPOINT:-}
+      LAKEFS_PORT: ${LAKEFS_PORT:-8000}
+    ports:
+      - "127.0.0.1:${SHARING_PORT:-8085}:8085"
+    depends_on:
+      branch-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8085/health', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 10
+
+  kafka:
+    build:
+      context: .
+      dockerfile: deploy/Kafka.Containerfile
+    image: omega-stack-kafka:4.4.0
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:29092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://127.0.0.1:${KAFKA_PORT:-9092}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx384m
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_REMOTE_LOG_STORAGE_SYSTEM_ENABLE: "true"
+      KAFKA_REMOTE_LOG_METADATA_MANAGER_LISTENER_NAME: INTERNAL
+      KAFKA_RLMM_CONFIG_REMOTE_LOG_METADATA_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_RLMM_CONFIG_REMOTE_LOG_METADATA_TOPIC_MIN_ISR: 1
+      KAFKA_RLMM_CONFIG_REMOTE_LOG_METADATA_TOPIC_NUM_PARTITIONS: 1
+      KAFKA_REMOTE_LOG_MANAGER_TASK_INTERVAL_MS: 10000
+      KAFKA_REMOTE_LOG_STORAGE_MANAGER_CLASS_NAME: io.aiven.kafka.tieredstorage.RemoteStorageManager
+      KAFKA_REMOTE_LOG_STORAGE_MANAGER_CLASS_PATH: /opt/kafka/tiered-storage/*
+      KAFKA_RSM_CONFIG_CHUNK_SIZE: 4194304
+      KAFKA_RSM_CONFIG_STORAGE_BACKEND_CLASS: io.aiven.kafka.tieredstorage.storage.s3.S3Storage
+      KAFKA_RSM_CONFIG_STORAGE_S3_ENDPOINT_URL: http://rustfs:9000
+      KAFKA_RSM_CONFIG_STORAGE_S3_PATH_STYLE_ACCESS_ENABLED: "true"
+      KAFKA_RSM_CONFIG_STORAGE_S3_REGION: us-east-1
+      KAFKA_RSM_CONFIG_STORAGE_S3_BUCKET_NAME: ${RUSTFS_KAFKA_BUCKET:-kafka}
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx96m /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list >/dev/null"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
+  kafka-init:
+    image: omega-stack-kafka:4.4.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: >-
+      --bootstrap-server kafka:29092 --create --if-not-exists --topic ${KAFKA_TOPIC:-omega-events}
+      --partitions 1 --replication-factor 1 --config remote.storage.enable=true
+      --config segment.ms=300000 --config segment.bytes=16777216
+      --config local.retention.ms=3600000 --config retention.ms=604800000
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.10.0-full
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+      MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
+      MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_FLASK_SERVER_SECRET_KEY:?missing_MLFLOW_SECRET_KEY}
+    command: >-
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-omega}:${POSTGRES_PASSWORD:?missing_POSTGRES_PASSWORD}@postgres/mlflow
+      --artifacts-destination s3://${RUSTFS_MLFLOW_BUCKET:-mlflow}
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  neo4j:
+    image: docker.io/library/neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?missing_NEO4J_PASSWORD}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 384m
+      NEO4J_server_memory_pagecache_size: 128m
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          cypher-shell -a bolt://localhost:7687 -u neo4j
+          -p "${NEO4J_PASSWORD:?missing_NEO4J_PASSWORD}" "RETURN 1" >/dev/null
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  unity-catalog:
+    image: docker.io/unitycatalog/unitycatalog:v0.8.0
+    ports:
+      - "127.0.0.1:${UNITY_CATALOG_PORT:-8080}:8080"
+    volumes:
+      - unity-catalog-db:/home/unitycatalog/etc/db
+      - unity-catalog-data:/home/unitycatalog/etc/data
+
+  spark-master:
+    build:
+      context: .
+      dockerfile: deploy/Spark.Containerfile
+    image: omega-stack-spark:4.2.0
+    command: >-
+      /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
+      --host spark-master --port 7077 --webui-port 8080
+    environment: &spark-s3-environment
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
+      LAKEFS_ACCESS_KEY: ${LAKEFS_ACCESS_KEY:?required}
+      LAKEFS_SECRET_KEY: ${LAKEFS_SECRET_KEY:?required}
+    ports:
+      - "127.0.0.1:${SPARK_MASTER_UI_PORT:-8081}:8080"
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  spark-worker:
+    image: omega-stack-spark:4.2.0
+    command: >-
+      /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker
+      spark://spark-master:7077
+      --cores ${SPARK_WORKER_CORES:-2}
+      --memory ${SPARK_WORKER_MEMORY:-2g}
+      --webui-port 8081
+    environment: *spark-s3-environment
+    depends_on:
+      spark-master:
+        condition: service_healthy
+
+  spark-connect:
+    image: omega-stack-spark:4.2.0
+    command: >-
+      /opt/spark/sbin/start-connect-server.sh --wait
+      --master spark://spark-master:7077
+      --name spark-connect
+      --conf spark.driver.host=spark-connect
+      --conf spark.driver.bindAddress=0.0.0.0
+      --conf spark.jars.packages=io.delta:delta-spark_2.13:4.4.1,org.apache.hadoop:hadoop-aws:3.4.1
+      --conf spark.sql.warehouse.dir=s3a://${RUSTFS_LAKEHOUSE_BUCKET:-lakehouse}/warehouse
+      --conf spark.connect.grpc.binding.address=0.0.0.0
+      --conf spark.connect.grpc.binding.port=15002
+    environment:
+      <<: *spark-s3-environment
+      HOME: /tmp/spark-home
+      JAVA_TOOL_OPTIONS: -Duser.home=/tmp/spark-home
+    depends_on:
+      spark-master:
+        condition: service_healthy
+      spark-worker:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/15002"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  airflow-init:
+    <<: *airflow-common
+    command: ["bash", "/opt/airflow/init-airflow.sh"]
+    volumes:
+      - airflow-logs:/opt/airflow/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: ["airflow", "scheduler"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      spark-master:
+        condition: service_healthy
+      spark-connect:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--local"]
+      interval: 20s
+      timeout: 10s
+      retries: 15
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: ["airflow", "webserver"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8088}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-scheduler:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+  pipeline:
+    build:
+      context: .
+      dockerfile: deploy/Pipeline.Containerfile
+    image: omega-stack-pipeline:local
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-omega}
+      PGUSER: ${POSTGRES_USER:-omega}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?required}
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USERNAME: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?required}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?required}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPARK_CONNECT_URL: sc://spark-connect:15002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Web.Containerfile
+    image: omega-stack-web:local
+    environment:
+      PIPELINE_HEALTH_URL: http://pipeline:8000/health
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      pipeline:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  rustfs-data:
+  lakefs-data:
+  opensharing-data:
+  kafka-data:
+  neo4j-data:
+  unity-catalog-db:
+  unity-catalog-data:
+  airflow-logs:

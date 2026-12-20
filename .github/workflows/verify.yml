@@ -1,0 +1,57 @@
+name: Verify stack
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  sharing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check services and Kubernetes rendering
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -r requirements-dev.txt
+          make quality
+          python scripts/config-manager init
+          python scripts/config-manager status
+          docker compose config --quiet
+          .venv/bin/python deploy/k8s/render.py --registry example.org/omega >/dev/null
+      - name: Build the official server and start a disposable object store
+        run: |
+          docker compose build opensharing
+          docker compose up -d --wait --wait-timeout 180 rustfs
+      - name: Create an isolated sample table
+        run: |
+          .venv/bin/python - <<'PY'
+          import os, runpy, boto3, pyarrow as pa
+          from deltalake import write_deltalake
+          m = runpy.run_path('scripts/config-manager')
+          cfg, _ = m['parse_env'](m['ENV_PATH'])
+          # This runner has no production credentials or data. Only a disposable sample exists.
+          key, secret = cfg['RUSTFS_ACCESS_KEY'], cfg['RUSTFS_SECRET_KEY']
+          for value in (key, secret, cfg['OPENSHARING_ADMIN_TOKEN']):
+              print('::add-mask::' + value)
+          os.environ.update(AWS_ACCESS_KEY_ID=key, AWS_SECRET_ACCESS_KEY=secret, AWS_REGION='us-east-1')
+          endpoint = cfg['OPENSHARING_FILE_ENDPOINT']
+          s3 = boto3.client('s3', endpoint_url=endpoint, region_name='us-east-1')
+          s3.create_bucket(Bucket='lakehouse')
+          write_deltalake(cfg['OPENSHARING_TABLE_URI'], pa.table({'id':[1]}),
+                          storage_options={'AWS_ENDPOINT_URL':endpoint, 'AWS_ALLOW_HTTP':'true',
+                                           'AWS_S3_ALLOW_UNSAFE_RENAME':'true'})
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              print('OPENSHARING_READ_ID=' + key, file=f)
+              print('OPENSHARING_READ_SECRET=' + secret, file=f)
+          PY
+      - name: Verify the provider, profile and Delta Sharing client
+        run: |
+          docker compose up -d --no-deps --wait --wait-timeout 180 opensharing
+          .venv/bin/python scripts/verify-opensharing --table
+      - name: Report server startup errors
+        if: failure()
+        run: docker compose logs --no-color opensharing | grep -E 'Exception|ERROR|Caused by|Error:' | head -40 || true

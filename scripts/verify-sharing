@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Exercise the recipient interface without writing a permanent bearer profile."""
+import json
+import os
+import runpy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+import delta_sharing
+
+manager = runpy.run_path(str(Path(__file__).with_name('config-manager')))
+settings, _ = manager['parse_env'](manager['ENV_PATH'])
+endpoint = os.getenv('SHARING_URL', 'http://127.0.0.1:' + settings['SHARING_PORT'] + '/delta-sharing')
+try:
+    urlopen(endpoint + '/shares', timeout=5)
+except HTTPError as exc:
+    if exc.code != 401:
+        raise
+else:
+    raise SystemExit('Anonymous discovery unexpectedly succeeded')
+
+with TemporaryDirectory() as directory:
+    profile = Path(directory) / 'client.share'
+    profile.write_text(json.dumps({'shareCredentialsVersion': 1, 'endpoint': endpoint,
+                                   'bearerToken': settings['SHARING_TOKEN']}))
+    tables = delta_sharing.SharingClient(str(profile)).list_all_tables()
+    if [(t.share, t.schema, t.name) for t in tables] != [('omega', 'default', 'locations')]:
+        raise SystemExit('Unexpected share contents')
+    frame = delta_sharing.load_as_pandas(str(profile) + '#omega.default.locations')
+    if not {'city', 'longitude', 'latitude'} <= set(frame.columns):
+        raise SystemExit('Unexpected locations schema')
+    print(f'Authenticated Delta Sharing read passed ({len(frame)} rows)')

@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import base64
+import secrets
+from getpass import getpass
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST_PATH = ROOT / "config" / "config-manifest.json"
+ENV_PATH = Path(os.getenv("OMEGA_ENV_FILE", ROOT / ".env"))
+EXAMPLE_PATH = ROOT / ".env.example"
+MANAGED_MARKER = "@config-managed:"
+PLACEHOLDER_PATTERN = re.compile(r"changeme|example-token|replace-me", re.IGNORECASE)
+PORT_PATTERN = re.compile(r"^[1-9][0-9]{0,4}$")
+
+
+def load_manifest() -> list[dict[str, object]]:
+    with MANIFEST_PATH.open(encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    if not isinstance(manifest, list):
+        raise ValueError("config/config-manifest.json must contain a JSON array")
+    overlay_path = os.environ.get("OMEGA_CONFIG_OVERLAY")
+    if overlay_path:
+        if ENV_PATH == ROOT / '.env':
+            raise ValueError('Set OMEGA_ENV_FILE to the consuming project environment')
+        overlay = json.loads(Path(overlay_path).read_text(encoding='utf-8'))
+        for item in manifest:
+            if item['key'] in overlay.get('defaults', {}):
+                item['default'] = overlay['defaults'][item['key']]
+        manifest.extend(overlay.get('variables', []))
+    keys = [str(item["key"]) for item in manifest]
+    if len(keys) != len(set(keys)):
+        raise ValueError("config manifest contains duplicate keys")
+    return manifest
+
+
+def parse_env(path: Path) -> tuple[dict[str, str], list[str]]:
+    values: dict[str, str] = {}
+    comments: list[str] = []
+    if not path.exists():
+        return values, comments
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            comments.append(raw_line)
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            comments.append(raw_line)
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Z0-9_]+", key):
+            comments.append(raw_line)
+            continue
+        values[key] = value.strip()
+    return values, comments
+
+
+def generated_comment_lines(manifest: list[dict[str, object]]) -> set[str]:
+    result = {f"# {MANAGED_MARKER}{item['key']}" for item in manifest}
+    result.update("# " + line for item in manifest for line in str(item["description"]).splitlines())
+    result.add("# Managed configuration. Review placeholder values before relying on this file.")
+    result.add("# Safe example values. Copy this file to .env and replace placeholders.")
+    result.add("# Preserved local notes.")
+    return result
+
+
+def render_env(
+    manifest: list[dict[str, object]],
+    values: dict[str, str],
+    preserved_comments: list[str],
+    *,
+    example: bool,
+) -> str:
+    lines = [
+        "# Safe example values. Copy this file to .env and replace placeholders."
+        if example
+        else "# Managed configuration. Review placeholder values before relying on this file.",
+        "",
+    ]
+    known_keys = {str(item["key"]) for item in manifest}
+    generated = generated_comment_lines(manifest)
+    custom_comments = [line for line in preserved_comments if line.strip() and line.strip() not in generated]
+    for item in manifest:
+        key = str(item["key"])
+        lines.append(f"# {MANAGED_MARKER}{key}")
+        for comment_line in str(item["description"]).splitlines()[:5]:
+            lines.append(f"# {comment_line}")
+        if example:
+            value = str(item.get("example", item["default"]))
+        else:
+            value = values.get(key, str(item["default"]))
+        lines.append(f"{key}={value}")
+        lines.append("")
+    unknown_values = {key: value for key, value in values.items() if key not in known_keys}
+    if unknown_values:
+        lines.append("# Existing project-specific variables not yet in the manifest.")
+        lines.extend(f"{key}={value}" for key, value in unknown_values.items())
+        lines.append("")
+    if custom_comments:
+        lines.append("# Preserved local notes.")
+        lines.extend(custom_comments)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def planned_write(path: Path, content: str, dry_run: bool) -> bool:
+    previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    if previous == content:
+        return False
+    if dry_run:
+        print(f"would update {path.name}")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        print(f"updated {path.name}")
+    return True
+
+
+def sync_env(
+    manifest: list[dict[str, object]],
+    *,
+    dry_run: bool,
+    overrides: dict[str, str] | None = None,
+) -> None:
+    values, comments = parse_env(ENV_PATH)
+    values.update(overrides or {})
+    planned_write(ENV_PATH, render_env(manifest, values, comments, example=False), dry_run)
+    if ENV_PATH != ROOT / ".env":
+        return
+    example_values, example_comments = parse_env(EXAMPLE_PATH)
+    planned_write(
+        EXAMPLE_PATH,
+        render_env(manifest, example_values, example_comments, example=True),
+        dry_run,
+    )
+
+
+def command_init(args: argparse.Namespace, manifest: list[dict[str, object]]) -> None:
+    overrides: dict[str, str] = {}
+    values, _ = parse_env(ENV_PATH)
+    for item in manifest:
+        key = item["key"]
+        if item["required"] and item["sensitive"] and key not in values:
+            overrides[key] = secrets.token_hex(10 if key.endswith("ACCESS_KEY") else 24)
+            if key == "AIRFLOW__CORE__FERNET_KEY":
+                overrides[key] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    if args.interactive:
+        print("Press Enter to accept the displayed value.")
+        for item in manifest:
+            key = str(item["key"])
+            current = values.get(key, overrides.get(key, str(item["default"])))
+            answer = (getpass(f"{key} [keep secret]: ") if item["sensitive"] else input(f"{key} [{current}]: ")).strip()
+            overrides[key] = answer or current
+    sync_env(manifest, dry_run=args.dry_run, overrides=overrides)
+    print("Review .env and run config-manager status before startup.")
+
+
+def command_edit(args: argparse.Namespace, manifest: list[dict[str, object]]) -> None:
+    sync_env(manifest, dry_run=args.dry_run)
+    if args.dry_run:
+        print(f"would open {ENV_PATH.relative_to(ROOT)} in $EDITOR")
+        return
+    editor = os.environ.get("EDITOR")
+    if not editor:
+        raise SystemExit("EDITOR is not set; configure it or update values with config-manager update")
+    subprocess.run([*editor.split(), str(ENV_PATH)], check=True)
+
+
+def command_update(args: argparse.Namespace, manifest: list[dict[str, object]]) -> None:
+    keys = {str(item["key"]) for item in manifest}
+    if args.key not in keys:
+        raise SystemExit(f"unknown configuration key: {args.key}")
+    sync_env(manifest, dry_run=args.dry_run, overrides={args.key: args.value})
+
+
+def command_status(args: argparse.Namespace, manifest: list[dict[str, object]]) -> None:
+    del args
+    values, _ = parse_env(ENV_PATH)
+    known_keys = {str(item["key"]) for item in manifest}
+    issues: list[str] = []
+    for item in manifest:
+        key = str(item["key"])
+        value = values.get(key, "")
+        if item["required"] and not value:
+            issues.append(f"{key}: missing or empty")
+        elif item["sensitive"] and PLACEHOLDER_PATTERN.search(value):
+            issues.append(f"{key}: placeholder value; replace it before use")
+        if key.endswith("PORT") and value and (not PORT_PATTERN.fullmatch(value) or int(value) > 65535):
+            issues.append(f"{key}: invalid TCP port")
+    for key in sorted(values.keys() - known_keys):
+        issues.append(f"{key}: undocumented variable")
+    if not ENV_PATH.exists():
+        issues.insert(0, ".env: missing (run config-manager init)")
+    if issues:
+        print("Configuration needs attention:")
+        for issue in issues:
+            print(f"- {issue}")
+        raise SystemExit(1)
+    print("Configuration is complete; no manifest, required-value, placeholder, or port issues found.")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Synchronize local configuration from config/config-manifest.json")
+    subparsers = parser.add_subparsers(dest="command")
+    init = subparsers.add_parser("init", help="Create or refresh .env and .env.example")
+    init.add_argument("--interactive", action="store_true", help="Prompt for every configured value")
+    subparsers.add_parser("edit", help="Refresh configuration and open .env in $EDITOR")
+    subparsers.add_parser("status", help="Report missing, placeholder, malformed, or undocumented values")
+    update = subparsers.add_parser("update", help="Update one configuration value")
+    update.add_argument("-k", "--key", required=True)
+    update.add_argument("-v", "--value", required=True)
+    return parser
+
+
+def main() -> None:
+    os.umask(0o077)
+    manifest = load_manifest()
+    raw_args = sys.argv[1:]
+    dry_run = "--dry-run" in raw_args
+    raw_args = [arg for arg in raw_args if arg != "--dry-run"]
+    parser = build_parser()
+    args = parser.parse_args(raw_args)
+    args.dry_run = dry_run
+    if not args.command:
+        args.command = "init"
+        args.interactive = False
+    handlers = {
+        "init": command_init,
+        "edit": command_edit,
+        "status": command_status,
+        "update": command_update,
+    }
+    handlers[args.command](args, manifest)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"config-manager: {exc}") from exc
