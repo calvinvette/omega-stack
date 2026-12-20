@@ -6,7 +6,9 @@ RUN mvn --batch-mode --no-transfer-progress org.apache.maven.plugins:maven-depen
 
 FROM docker.io/library/python:3.11-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless \
-    && rm -rf /var/lib/apt/lists/* && mkdir -p /var/lib/opensharing && chown 1000:1000 /var/lib/opensharing
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 1000 opensharing \
+    && useradd --uid 1000 --gid 1000 --create-home --home-dir /var/lib/opensharing --shell /usr/sbin/nologin opensharing
 COPY --from=deps /opt/opensharing/lib /opt/opensharing/lib
 COPY deploy/opensharing/start.py /opt/opensharing/start.py
 USER 1000:1000
