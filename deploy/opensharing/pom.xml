@@ -3,6 +3,18 @@
   <groupId>org.omega</groupId>
   <artifactId>sharing-runtime</artifactId>
   <version>1.0</version>
+  <dependencyManagement>
+    <dependencies>
+      <!-- OpenSharing 0.1.1 uses Armeria 1.41.1, which requires Netty 4.2. -->
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>4.2.16.Final</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
     <dependency>
       <groupId>io.opensharing</groupId>
