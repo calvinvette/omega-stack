@@ -1,6 +1,45 @@
 # Omega Stack
 
-Omega Stack is a reusable development platform for PostgreSQL, geospatial and vector queries, Kafka, Spark, Delta Lake and Delta Sharing. RustFS supplies S3-compatible storage. lakeFS ties a Git branch name to versioned Delta data and a PostgreSQL snapshot.
+Omega Stack is a development platform for building data pipelines, running machine learning experiments, and sharing datasets. Run it locally with [Compose](compose.yml) or deploy it to [Kubernetes](deploy/k8s/README.md).
+
+## Major components
+
+### Databases and storage
+
+| Component | Purpose |
+| --- | --- |
+| PostgreSQL | Stores application records and hosts separate metadata databases for Airflow and MLflow. |
+| PostGIS | Adds spatial types and queries to PostgreSQL for mapping locations, measuring distances, and finding features within an area. |
+| pgvector | Stores embeddings in PostgreSQL and finds similar records by vector distance. |
+| Neo4j Community | Models relationships as a graph and supports queries that follow connections between entities. |
+| RustFS | Provides S3-compatible object storage for the Spark warehouse, pipeline checkpoints, MLflow artifacts, Kafka segments, and lakeFS data. |
+| Delta Lake | Adds transactions and table history to data files in object storage so readers can query a consistent table version. |
+| lakeFS | Versions collections of objects in RustFS. A branch gives an experiment its own writable view of committed Delta tables. |
+
+### Streaming, processing, and machine learning
+
+| Component | Purpose |
+| --- | --- |
+| Apache Kafka | Streams events between producers and consumers. The Aiven tiered storage plugin moves closed log segments to RustFS while the broker keeps active segments locally. |
+| Apache Spark and Spark Connect | The Spark master assigns work to workers. Spark Connect lets Python clients and Airflow submit jobs to the cluster remotely. |
+| Apache Airflow | Schedules and monitors workflows. The [example DAG](dags/spark_delta_pipeline.py) runs a Spark pipeline that writes a Delta table. |
+| MLflow | Tracks experiment parameters, metrics, and results. It stores run metadata in PostgreSQL and artifacts such as model files in RustFS. |
+| Unity Catalog OSS | Provides a catalog API for organizing and discovering data assets by catalog, schema, and table. The example Spark pipeline uses Spark’s own catalog by default. |
+
+### Sharing and application services
+
+| Component | Purpose |
+| --- | --- |
+| Delta Sharing endpoint | Gives clients read-only access to the committed sample locations table through the Delta Sharing protocol on port `8085`. |
+| OpenSharing Server | Lets providers create shares, grant access, and issue recipient profiles on port `8090`. Publishing a table requires scoped storage credentials. |
+| Pipeline service | Provides a Python runtime for application code and checks that PostgreSQL can execute spatial and vector queries. |
+| Web status page | Displays the pipeline service’s readiness at [localhost:3000](http://127.0.0.1:3000). |
+
+## Database and dataset branches
+
+- **Built-in snapshots** pair a PostgreSQL logical backup with a lakeFS commit. Forking restores the backup into a separate database and creates a matching Delta data branch.
+- **Optional [self-hosted Neon](deploy/neon/README.md)** gives agents and experiments isolated PostgreSQL logins and writable copy-on-write branches. Neon shares unchanged pages with the parent and stores page layers and write-ahead logs in RustFS. Each fork gets a matching lakeFS branch. Install the Neon services separately on a Linux host running rootless Podman.
+- **Optional [Databricks Lakebase](deploy/BRANCHES.md)** uses the Databricks CLI to create managed PostgreSQL branches in an existing Lakebase project.
 
 ## Start locally
 
@@ -9,10 +48,13 @@ Install Podman with Compose or export `CONTAINER_ENGINE=docker` for Docker Compo
 ```sh
 make install
 make dev
-make verify-sharing
 ```
 
-`make install` uses uv to set up the test and deployment tools. `make dev` generates local credentials in `.env`, builds the images and starts the services. Wait for the bootstrap jobs to finish before running the client check. Visit [the status page](http://127.0.0.1:3000). Use `make down` to retain volumes between runs.
+`make install` uses uv to set up the test and deployment tools. `make dev` generates local credentials in `.env`, builds the images and starts the services.
+
+Wait for the four initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered Kafka topic (`kafka-init`), and prepare Airflow’s database and administrator account (`airflow-init`).
+
+Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to stop the stack and retain its volumes.
 
 ## Guides
 
