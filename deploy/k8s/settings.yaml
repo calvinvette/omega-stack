@@ -1,6 +1,7 @@
-# Cluster-internal service ports. Host loopback mappings belong to Compose.
+# Cluster-internal service ports. Published host ports belong to Compose.
 ports:
   postgres: [5432]
+  redis: [6379]
   rustfs: [9000, 9001]
   lakefs: [8000]
   delta-sharing: [8085]
@@ -17,6 +18,7 @@ ports:
   web: [3000]
 claims:
   postgres-data: 10Gi
+  redis-data: 2Gi
   rustfs-data: 50Gi
   lakefs-data: 2Gi
   opensharing-data: 2Gi
@@ -32,7 +34,7 @@ openSharingUrl: http://opensharing:8090
 openSharingFileEndpoint: http://rustfs:9000
 # Do not start clients until their bootstrap jobs have succeeded.
 stages:
-  - [postgres, rustfs, neo4j, unity-catalog]
+  - [postgres, redis, rustfs, neo4j, unity-catalog]
   - [rustfs-init, airflow-init]
   - [lakefs, kafka, mlflow, spark-master, opensharing]
   - [branch-init, kafka-init, spark-worker]

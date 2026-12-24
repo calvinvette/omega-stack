@@ -74,6 +74,7 @@ class StackTests(unittest.TestCase):
         stages = {name: idx for idx, stage in enumerate(kube.CONFIG['stages']) for name in stage}
         for name, service in kube.STACK['services'].items():
             for port in service.get('ports', []):
-                self.assertTrue(port.startswith('127.0.0.1:'))
+                self.assertTrue(port.startswith('${STACK_BIND_ADDRESS:-127.0.0.1}:'),
+                                f'{name} must publish through STACK_BIND_ADDRESS')
             for dep in service.get('depends_on', {}):
                 self.assertLessEqual(stages[dep], stages[name])

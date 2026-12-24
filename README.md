@@ -12,6 +12,7 @@ Omega Stack is a development platform for building data pipelines, running machi
 | PostGIS | Adds spatial types and queries to PostgreSQL for mapping locations, measuring distances, and finding features within an area. |
 | pgvector | Stores embeddings in PostgreSQL and finds similar records by vector distance. |
 | Neo4j Community | Models relationships as a graph and supports queries that follow connections between entities. |
+| Redis | Provides an authenticated in-memory data store with append-only persistence. Compose services connect to `redis:6379` using `REDIS_PASSWORD`. |
 | RustFS | Provides S3-compatible object storage for the Spark warehouse, pipeline checkpoints, MLflow artifacts, Kafka segments, and lakeFS data. |
 | Delta Lake | Adds transactions and table history to data files in object storage so readers can query a consistent table version. |
 | lakeFS | Versions collections of objects in RustFS. A branch gives an experiment its own writable view of committed Delta tables. |
@@ -55,6 +56,14 @@ make dev
 Wait for the four initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered Kafka topic (`kafka-init`), and prepare Airflow’s database and administrator account (`airflow-init`).
 
 Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to stop the stack and retain its volumes.
+
+## LAN and VPN access with Compose
+
+Published ports default to `127.0.0.1`. Set `STACK_BIND_ADDRESS=0.0.0.0` in `.env` to listen on all IPv4 interfaces, or set it to a specific address on the host. Use the host’s LAN or VPN address when connecting. Limit access to trusted clients with your host firewall or VPN access rules. Spark Connect, Kafka and some HTTP endpoints are available without client authentication.
+
+Set `KAFKA_ADVERTISED_HOST` to the LAN address for clients on `KAFKA_PORT` (default `9092`) and `KAFKA_VPN_ADVERTISED_HOST` to the VPN address for clients on `KAFKA_VPN_PORT` (default `19092`). Set `MLFLOW_SERVER_ALLOWED_HOSTS` to a comma-separated list of client-facing addresses if needed, including `localhost`, `127.0.0.1` and `mlflow` for local and internal clients. Set `SHARING_FILE_ENDPOINT`, `OPENSHARING_PUBLIC_URL` and `OPENSHARING_FILE_ENDPOINT` to URLs the intended recipients can reach.
+
+For an existing checkout, run `./scripts/config-manager init` to generate any missing credentials, including `REDIS_PASSWORD`. Apply `.env` changes by running `podman compose up -d --force-recreate` (or `docker compose up -d --force-recreate` with Docker).
 
 ## Guides
 
