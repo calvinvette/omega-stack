@@ -269,7 +269,19 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        create_trial_topic() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+            --create --if-not-exists --topic "$1" --partitions 1 --replication-factor 1 \
+            --config retention.ms=604800000
+        }
+        create_trial_topic omega.lifecycle.v1
+        create_trial_topic omega.notifications.v1
+        exec /opt/kafka/bin/kafka-topics.sh "$@"
+      - kafka-init
     command: >-
       --bootstrap-server kafka:29092 --create --if-not-exists --topic ${KAFKA_TOPIC:-omega-events}
       --partitions 1 --replication-factor 1 --config remote.storage.enable=true
@@ -475,6 +487,10 @@ services:
       AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?required}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPARK_CONNECT_URL: sc://spark-connect:15002
+      HOSTUI_RENEW_SECONDS: ${HOSTUI_RENEW_SECONDS:-5}
+      HOSTUI_RUNTIME_TOKEN: ${HOSTUI_RUNTIME_TOKEN:-}
+      HOSTUI_GENERATION: ${HOSTUI_GENERATION:-1}
+      HOSTUI_LEASE_SECONDS: ${HOSTUI_LEASE_SECONDS:-30}
     depends_on:
       postgres:
         condition: service_healthy
@@ -495,9 +511,21 @@ services:
     build:
       context: .
       dockerfile: deploy/Web.Containerfile
+      additional_contexts:
+        hostui: ${HOSTUI_SOURCE:-../omega-hostui}
     image: omega-stack-web:local
     environment:
       PIPELINE_HEALTH_URL: http://pipeline:8000/health
+      HOSTUI_RUNTIME_TOKEN: ${HOSTUI_RUNTIME_TOKEN:-}
+      HOSTUI_GENERATION: ${HOSTUI_GENERATION:-1}
+      HOSTUI_LEASE_SECONDS: ${HOSTUI_LEASE_SECONDS:-30}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      HOSTUI_STACK_TOKEN: ${HOSTUI_STACK_TOKEN:-}
+      HOSTUI_VIEWER_TOKEN: ${HOSTUI_VIEWER_TOKEN:-}
+      HOSTUI_STACK_DIGEST: ${HOSTUI_STACK_DIGEST:-}
+      HOSTUI_AIRFLOW_TASK_URL: ${HOSTUI_AIRFLOW_TASK_URL:-}
+    volumes:
+      - hostui-state:/var/lib/omega-hostui
     ports:
       - "${STACK_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     depends_on:
@@ -505,6 +533,7 @@ services:
         condition: service_healthy
 
 volumes:
+  hostui-state:
   postgres-data:
   redis-data:
   rustfs-data:

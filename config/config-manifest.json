@@ -6,6 +6,30 @@
     "likely_local_values": ["127.0.0.1", "0.0.0.0"], "obtain_from": "Use 0.0.0.0 for all IPv4 interfaces or specify a host interface address."
   },
   {
+    "key": "HOSTUI_RUNTIME_TOKEN",
+    "description": "Separate credential for the Stack runtime registration lifecycle.",
+    "default": "", "example": "", "required": false, "sensitive": true,
+    "likely_local_values": ["Generated local secret"], "obtain_from": "Generate independently of the browser access token."
+  },
+  {
+    "key": "HOSTUI_VIEWER_TOKEN",
+    "description": "Read-only trial credential for shared demo views. Empty disables viewer access.",
+    "default": "", "example": "", "required": false, "sensitive": true,
+    "likely_local_values": ["Generated local secret"], "obtain_from": "Generate independently of the runtime and operator tokens."
+  },
+  {
+    "key": "HOSTUI_STACK_TOKEN",
+    "description": "Local HostUI access token for the Stack readiness action. Empty disables access.",
+    "default": "", "example": "", "required": false, "sensitive": true,
+    "likely_local_values": ["Generated local secret"], "obtain_from": "Generate a separate random access token for this installation."
+  },
+  {
+    "key": "HOSTUI_STACK_DIGEST",
+    "description": "Approved Stack solution manifest digest. Empty disables registration.",
+    "default": "", "example": "sha256:88399e34e4c249997887d8e2af0509c36a90ff19162c7ae88b409ec73c34b747", "required": false, "sensitive": false,
+    "likely_local_values": [], "obtain_from": "Review the manifest in deploy/tools/status.py and approve its canonical SHA-256 digest."
+  },
+  {
     "key": "REDIS_PASSWORD",
     "description": "Password required by Redis clients.",
     "default": "changeme-redis", "example": "changeme-redis", "required": true, "sensitive": true,
@@ -532,8 +556,28 @@
     "likely_local_values": ["Read-only secret"], "obtain_from": "Use the matching scoped RustFS secret."
   },
   {
+    "key": "HOSTUI_GENERATION", "description": "Stack activation generation. Increase for each new approval or rollback.",
+    "default": "1", "example": "1", "required": false, "sensitive": false,
+    "likely_local_values": ["1"], "obtain_from": "Use the same generation on web and pipeline."
+  },
+  {
+    "key": "HOSTUI_LEASE_SECONDS", "description": "Stack registration lease duration in seconds.",
+    "default": "30", "example": "30", "required": false, "sensitive": false,
+    "likely_local_values": ["30"], "obtain_from": "Choose a duration longer than the renewal interval."
+  },
+  {
+    "key": "HOSTUI_RENEW_SECONDS", "description": "Stack registration heartbeat interval in seconds.",
+    "default": "5", "example": "5", "required": false, "sensitive": false,
+    "likely_local_values": ["5"], "obtain_from": "Choose a positive interval shorter than the lease."
+  },
+  {
+    "key": "HOSTUI_AIRFLOW_TASK_URL", "description": "Optional authorized Airflow task link for the R1 extraction error.",
+    "default": "", "example": "", "required": false, "sensitive": false,
+    "likely_local_values": [""], "obtain_from": "Use the exact permitted task URL without credentials or tokens."
+  },
+  {
     "key": "WEB_PORT",
-    "description": "Host status page port.",
+    "description": "HostUI gateway port.",
     "default": "3000",
     "example": "3000",
     "likely_local_values": [

@@ -4,7 +4,7 @@ Use [Compose](../compose.yml) for a workstation or the [Kubernetes guide](k8s/RE
 
 ## Local startup
 
-Use Git, Python 3.11 or newer, uv, Make and Podman with a Compose provider. Docker Compose works through `CONTAINER_ENGINE=docker`. Start with four cores, 8 GiB RAM and 30 GiB free disk for development. Allow more for concurrent Spark jobs. The first build downloads container images and dependencies. Spark Connect resolves Delta and Hadoop packages from Maven on startup.
+Use Git, Python 3.11 or newer, uv, Make and Podman with a Docker Compose v2 provider. Docker Compose with BuildKit works through `CONTAINER_ENGINE=docker`. The [HostUI build](HOSTUI.md) needs a sibling `omega-hostui` checkout or a `HOSTUI_SOURCE` path. Start with four cores, 8 GiB RAM and 30 GiB free disk for development. Allow more for concurrent Spark jobs. The first build downloads container images and dependencies. Spark Connect resolves Delta and Hadoop packages from Maven on startup.
 
 ```sh
 make install
@@ -15,7 +15,7 @@ sh deploy/local/stack.sh ps
 podman compose logs rustfs-init branch-init kafka-init airflow-init
 ```
 
-The four initialization jobs should exit with code 0. Bucket creation precedes lakeFS, MLflow, Spark and Kafka. The database initializes before Airflow migrations and the branch utility. `branch-init` creates the lakeFS repository and commits sample data. `kafka-init` creates the tiered topic. `airflow-init` migrates the metadata database and creates the initial administrator if absent. The status page checks the application database. Check the other services separately.
+The four initialization jobs should exit with code 0. Bucket creation precedes lakeFS, MLflow, Spark and Kafka. The database initializes before Airflow migrations and the branch utility. `branch-init` creates the lakeFS repository and commits sample data. `kafka-init` creates the tiered topic and both HostUI event topics. `airflow-init` migrates the metadata database and creates the initial administrator if absent. The [Stack solution](HOSTUI.md) checks the pipeline database. Check the other services separately.
 
 ## Services and defaults
 
@@ -34,8 +34,8 @@ All published Compose ports bind to `127.0.0.1`. Service names are DNS names ins
 | Spark 4.2 | 8081 | The master listens at `spark://spark-master:7077` with UI on 8080. `spark-worker` executes tasks. Clients use `sc://spark-connect:15002`. |
 | Airflow 2.11 | 8088 | `airflow-webserver:8080` and `airflow-scheduler` use LocalExecutor, shared logs and `spark_default` for Spark Connect. |
 | MLflow 3.10 | 5000 | `mlflow:5000` tracks runs in PostgreSQL and serves artifacts from the `mlflow` RustFS bucket. Override `MLFLOW_PORT` if port 5000 is busy. |
-| Pipeline | internal | `pipeline:8000/health` checks PostGIS and vector queries. The image includes psycopg and the Spark Connect client. Pass `SPARK_CONNECT_URL` to `SparkSession.builder.remote()`. |
-| Web | 3000 | `web:3000` displays pipeline readiness and exposes `/health`. |
+| Pipeline | 8001 | `pipeline:8000/health` checks PostGIS and vector queries. The image includes psycopg and the Spark Connect client. Pass `SPARK_CONNECT_URL` to `SparkSession.builder.remote()`. |
+| HostUI | 3000 | `web:3000` serves the shell, authorized API and registration endpoint. `/health` returns the pipeline readiness probe. |
 
 ## Storage and processing
 
@@ -69,7 +69,7 @@ Use `--config remote.storage.enable=true` on each additional tiered topic. Set l
 ## Configuration, upgrades and recovery
 
 - [The manifest](../config/config-manifest.json) defines every setting. `scripts/config-manager init` generates missing secrets, including an Airflow Fernet key. Use `init --interactive`, `edit`, `status`, or `update -k MLFLOW_PORT -v 5001`. Preview with `--dry-run`. Keep `.env` private. Use URL-safe database passwords. Preserve the Fernet and lakeFS encryption keys with the backups. Changing a password in the file alone cannot rotate an existing database password.
-- The images package SQL, DAGs, settings and utilities. Rebuild after changes. `make down` keeps the nine volumes for OpenSharing, PostgreSQL, RustFS, lakeFS metadata, Kafka, Neo4j, Unity Catalog database and data, and Airflow logs. Back up these volumes consistently before upgrades. Restoring a PostgreSQL branch does not recover the other services. Removing volumes destroys local state.
+- The images package SQL, DAGs, settings and utilities. Rebuild after changes. `make down` keeps the volumes for HostUI state, OpenSharing, PostgreSQL, Redis, RustFS, lakeFS metadata, Kafka, Neo4j, Unity Catalog database and data, and Airflow logs. Back up these volumes consistently before upgrades. Restoring a PostgreSQL branch does not recover the other services. Removing volumes destroys local state.
 - Keep the network private. Kafka uses plaintext, and several development APIs have no authentication. Add TLS, ingress controls, workload identities, dedicated storage credentials and backups before allowing outside access. The shared administrator credentials are suitable only for mutually trusted local operators. Do not publish resolved Compose output or signed URLs.
 - To integrate an application, pass `OMEGA_ENV_FILE` pointing to its own environment and `OMEGA_CONFIG_OVERLAY` pointing to a JSON object with `defaults` and optional additional manifest `variables`. Run the shared config manager, then use `podman compose --env-file /path/to/app/.env -p app -f /path/to/omega-stack/compose.yml -f /path/to/app/compose.yml up -d`. Use absolute paths for application build contexts and mounts. Preserve the original project name when reusing volumes. Choose distinct ports for simultaneous projects.
 

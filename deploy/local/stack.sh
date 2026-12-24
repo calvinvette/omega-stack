@@ -5,7 +5,7 @@ engine=${CONTAINER_ENGINE:-podman}
 compose() { "$engine" compose "$@"; }
 case ${1:-help} in
   init) ./scripts/config-manager init ;;
-  up) ./scripts/config-manager status && compose build && compose up -d ;;
+  up) ./scripts/config-manager status && python3 deploy/local/build.py && compose up -d --no-build ;;
   down) compose down ;;
   ps) compose ps ;;
   checkpoint|fork|info)
