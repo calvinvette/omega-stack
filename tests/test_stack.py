@@ -80,7 +80,9 @@ class StackTests(unittest.TestCase):
         self.assertIn('@postgres/mlflow', server['environment']['MLFLOW_BACKEND_STORE_URI'])
         self.assertEqual(server['environment']['MLFLOW_SERVER_ENABLE_JOB_EXECUTION'], 'false')
         hosts = server['environment']['MLFLOW_SERVER_ALLOWED_HOSTS'].split(',')
-        for host in ('127.0.0.1', 'localhost', 'mlflow', 'host.containers.internal', 'host.docker.internal'):
+        for bridge in ('host.containers.internal', 'host.docker.internal'):
+            self.assertNotIn(bridge, (Path(__file__).resolve().parents[1] / 'compose.yml').read_text())
+        for host in ('127.0.0.1', 'localhost', 'mlflow'):
             self.assertIn(host + ':5000', hosts)
         self.assertNotIn('*', ''.join(hosts))
         self.assertIn('${MLFLOW_SERVER_ALLOWED_HOSTS:-}', hosts)
