@@ -7,6 +7,11 @@ import secrets
 import sqlite3
 from uuid import uuid4
 
+if __package__:
+    from .identity import owner, requires_oidc, role_of
+else:
+    from identity import owner, requires_oidc, role_of
+
 
 PERMISSIONS = {
     'operator': ('stack.execute', 'views.read', 'views.write', 'views.share', 'locations.read', 'errors.read',
@@ -32,7 +37,9 @@ def principal(header):
         if token and secrets.compare_digest(header.encode(), ('Bearer ' + token).encode()):
             matches.append(role)
     # Reusing the machine credential as a browser credential must fail closed.
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) != 1 or (matches[0] != 'runtime' and requires_oidc()):
+        return None
+    return matches[0]
 
 
 def valid_view(view):
@@ -62,12 +69,12 @@ def valid_view(view):
 
 def serialize(row, role):
     result = {'view': json.loads(row['payload']), 'version': row['version']}
-    if row['owner'] == role:
+    if row['owner'] == owner(role):
         result.update(id=row['id'], link=row['link'])
     else:
         result['id'] = row['link']
     # Resolve records again for the current principal. Never store results in a view.
-    result['references'] = DEMO_RECORDS.get(role, ())
+    result['references'] = DEMO_RECORDS.get(role_of(role), ())
     return result
 
 
@@ -84,24 +91,24 @@ class Views:
         if not route:
             return 404, {}
         key, share = route.groups()
-        permissions = PERMISSIONS.get(role, ())
+        permissions = PERMISSIONS.get(role_of(role), ())
         action = 'views.read' if method == 'GET' else 'views.share' if share else 'views.write'
         if action not in permissions:
             return 403, {}
         with closing(sqlite3.connect(self.database)) as db, db:
             db.row_factory = sqlite3.Row
             if method == 'GET' and not key:
-                rows = db.execute('SELECT * FROM views WHERE owner=? ORDER BY name', (role,))
+                rows = db.execute('SELECT * FROM views WHERE owner=? ORDER BY name', (owner(role),))
                 return 200, [serialize(row, role) for row in rows]
             if method == 'GET' and not share:
-                row = db.execute('SELECT * FROM views WHERE (id=? AND owner=?) OR link=?', (key, role, key)).fetchone()
+                row = db.execute('SELECT * FROM views WHERE (id=? AND owner=?) OR link=?', (key, owner(role), key)).fetchone()
                 return (200, serialize(row, role)) if row else (404, {})
             db.execute('BEGIN IMMEDIATE')
             if method == 'POST' and not key:
                 return self.save(db, role, data)
             if not key:
                 return 404, {}
-            row = db.execute('SELECT * FROM views WHERE id=? AND owner=?', (key, role)).fetchone()
+            row = db.execute('SELECT * FROM views WHERE id=? AND owner=?', (key, owner(role))).fetchone()
             if not row:
                 return 404, {}
             if (not isinstance(data, dict) or type(data.get('version')) is not int
@@ -128,11 +135,11 @@ class Views:
                 if type(data.get('version')) is not int:
                     return 400, {}
                 sql = 'UPDATE views SET name=?, payload=?, version=version+1 WHERE id=? AND owner=? AND version=?'
-                if not db.execute(sql, (view['name'], json.dumps(view), key, role, data['version'])).rowcount:
+                if not db.execute(sql, (view['name'], json.dumps(view), key, owner(role), data['version'])).rowcount:
                     return 409, {}
             else:
                 key = uuid4().hex
-                db.execute('INSERT INTO views VALUES (?,?,?,1,?,NULL)', (key, role, view['name'], json.dumps(view)))
+                db.execute('INSERT INTO views VALUES (?,?,?,1,?,NULL)', (key, owner(role), view['name'], json.dumps(view)))
         except sqlite3.IntegrityError:
             return 409, {}
         return 200, serialize(db.execute('SELECT * FROM views WHERE id=?', (key,)).fetchone(), role)

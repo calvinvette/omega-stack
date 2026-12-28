@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant Agent as Analysis application
+  participant Client as omega_agent
+  participant ML as Stack MLflow
+  participant Tool as Authorized tool
+  participant PG as Stack memory DB
+  Agent->>Client: Start traced task
+  Client->>ML: Record redacted span
+  Client->>Tool: Invoke within nested span
+  Tool-->>Client: Result
+  Client->>ML: Record redacted outcome
+  alt Explicit consent with validated scope and provenance
+    Client->>PG: Store with expiry or read unexpired entries
+    PG-->>Client: Results limited to scope
+  else No consent
+    Client-->>Agent: Skip memory access
+  end
+  Note over ML,PG: Independent of Factory and Identity storage

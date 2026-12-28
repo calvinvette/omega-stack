@@ -69,10 +69,11 @@ class IssueInbox:
 
     def publish(self, send):
         with closing(sqlite3.connect(self.path)) as db, db:
-            row = db.execute('''SELECT recipient,envelope FROM alerts JOIN subscriptions USING(recipient)
+            candidates = db.execute('''SELECT recipient,envelope FROM alerts JOIN subscriptions USING(recipient)
                                 WHERE enabled=1 AND recorded IS NULL AND (sent IS NULL OR sent<?)
-                                ORDER BY sent LIMIT 1''', (time.time() - 30,)).fetchone()
-            if not row or not self.authorized(row[0]):
+                                ORDER BY sent''', (time.time() - 30,))
+            row = next((item for item in candidates if self.authorized(item[0])), None)
+            if not row:
                 return False
             send(row[1])
             db.execute('UPDATE alerts SET sent=? WHERE envelope=?', (time.time(), row[1]))

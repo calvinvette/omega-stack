@@ -1,0 +1,16 @@
+sequenceDiagram
+  actor Operator
+  participant Tool as Branch utility
+  participant DB as PostgreSQL
+  participant Lake as lakeFS
+  participant Store as RustFS
+  Operator->>Tool: Checkpoint source and revision
+  Tool->>DB: Create logical backup
+  Tool->>Lake: Capture matching data commit
+  Lake->>Store: Keep versioned objects
+  Tool-->>Operator: Paired restore point
+  Operator->>Tool: Fork a named experiment
+  Tool->>DB: Restore into a distinct database
+  Tool->>Lake: Create branch from captured commit
+  Tool-->>Operator: Database and dataset branch
+  Note over DB,Store: Coordinate writes and check both halves before use

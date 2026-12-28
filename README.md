@@ -2,6 +2,8 @@
 
 Omega Stack is a development platform for building data pipelines, running machine learning experiments, and sharing datasets. Run it locally with [Compose](compose.yml) or deploy it to [Kubernetes](deploy/k8s/README.md).
 
+For the integrated environment see [deployment and TLS](docs/DEPLOYMENT.md), [Identity and HostUI](deploy/HOSTUI.md#connect-omega-identity) and [endpoints](docs/ENDPOINTS.md). Developers can start with the [code atlas](docs/CODE_ATLAS.md), [quickstart](docs/QUICKSTART-DEVELOPER.md) and [test plan](docs/TESTING_PLAN.md). See [progress](PROGRESS.md) and [changes](CHANGELOG.md) for the current checkpoint.
+
 ## Major components
 
 ### Databases and storage
@@ -61,9 +63,9 @@ Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to s
 
 ## LAN and VPN access with Compose
 
-Published ports default to `127.0.0.1`. Set `STACK_BIND_ADDRESS=0.0.0.0` in `.env` to listen on all IPv4 interfaces, or set it to a specific address on the host. Use the host’s LAN or VPN address when connecting. Limit access to trusted clients with your host firewall or VPN access rules. Spark Connect, Kafka and some HTTP endpoints are available without client authentication.
+Keep `STACK_BIND_ADDRESS=127.0.0.1` in `.env`. Publish through the [Platform TLS gateway](docs/DEPLOYMENT.md) using the DNS name on the external certificate. Limit access to trusted clients with your host firewall or VPN rules. Spark Connect, Kafka and some HTTP endpoints are available without client authentication.
 
-Set `KAFKA_ADVERTISED_HOST` to the LAN address for clients on `KAFKA_PORT` (default `9092`) and `KAFKA_VPN_ADVERTISED_HOST` to the VPN address for clients on `KAFKA_VPN_PORT` (default `19092`). Add only the extra client-facing Host headers to `MLFLOW_SERVER_ALLOWED_HOSTS`, including the port, for example `192.168.1.10:5000`. Compose includes local and internal hosts. Set `SHARING_FILE_ENDPOINT`, `OPENSHARING_PUBLIC_URL` and `OPENSHARING_FILE_ENDPOINT` to URLs the intended recipients can reach.
+Set `KAFKA_ADVERTISED_HOST` and `KAFKA_VPN_ADVERTISED_HOST` to the certificate DNS name on both client listeners (9092 and 19092). Add the exact external host and port to `MLFLOW_SERVER_ALLOWED_HOSTS`. Set the public sharing endpoints to reachable HTTPS URLs before generating profiles and signed links.
 
 For an existing checkout, run `./scripts/config-manager init` to generate any missing credentials, including `REDIS_PASSWORD`. Apply `.env` changes by running `podman compose up -d --force-recreate` (or `docker compose up -d --force-recreate` with Docker).
 

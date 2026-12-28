@@ -1,0 +1,19 @@
+sequenceDiagram
+  participant UI as HostUI
+  participant API as Gateway
+  participant DB as SQLite inbox
+  participant Topic as Kafka
+  UI->>API: Enable notifications
+  API->>DB: Store owner preference
+  API->>DB: Record eligible unresolved issue
+  DB-->>API: Pending event with stable ID
+  API->>Topic: Publish minimal envelope
+  alt Broker unavailable
+    API->>DB: Retain pending event for retry
+  else Delivered
+    Topic-->>API: Consume event
+    API->>DB: Validate envelope, eligibility and opt-in
+    DB->>DB: Record unique owner receipt
+  end
+  UI->>API: Read with current credentials
+  API-->>UI: Scoped receipts and permitted actions

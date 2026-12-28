@@ -32,6 +32,10 @@ kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" get deployments,jobs,services,
 
 Jobs have immutable pod templates. Before changing an initializer image, confirm the old Job completed, archive its logs and delete just the relevant completed Job in the chosen namespace. Run the installer again. After rotating a secret restart affected Deployments and coordinate credentials with each stateful system. Inspect `kubectl describe pod`, `kubectl logs job/branch-init` or `kubectl logs deployment/delta-sharing` in the selected namespace on failure.
 
+## Optional Platform TLS gateway
+
+Use the parent `deploy/tls/kubernetes.py` renderer with a list of actual ClusterIP Services, a pinned gateway image and a read-only TLS Secret in this namespace. See [external deployment](../../docs/DEPLOYMENT.md). Keep Kafka clients on `kafka:29092` inside the cluster. External publication needs separate advertised listeners and routing. The controller port is private. Verify the full chain, hostname and application protocol at each routed port.
+
 ## Agent clients
 
 Stage 1 runs `agent-init` after PostgreSQL becomes ready. Use the rebuilt tools image and generate `AGENT_DATABASE_PASSWORD` with `make configure-setup-ci`. For upgrades, follow the [MLflow backup and rollback procedure](../README.md#upgrading-mlflow) using a scaled-down MLflow Deployment and a private database backup. Keep the PostgreSQL and RustFS claims.

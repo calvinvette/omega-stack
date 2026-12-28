@@ -1,0 +1,27 @@
+flowchart TB
+  Browser[HostUI browser] --> TLS[Platform TLS]
+  Clients[Database, stream<br/>and API clients] --> TLS
+  TLS --> Web[Stack gateway]
+  Web -->|introspect| Id[Omega Identity]
+  Web --> Pipeline[Registered pipeline]
+  Web <--> K[Kafka]
+  Web --> State[(HostUI state)]
+  Pipeline --> PG[(PostgreSQL<br/>PostGIS and pgvector)]
+  TLS --> Data[Data services]
+  Data --> PG
+  Data --> K
+  Data --> Cache[(Redis and Neo4j)]
+  Data --> ML[MLflow]
+  Data --> Flow[Airflow]
+  Flow --> Spark[Spark Connect<br/>master and workers]
+  Data --> Share[Delta Sharing<br/>and OpenSharing]
+  Share --> Lake[lakeFS or object API]
+  Lake --> Rust[(RustFS)]
+  Spark --> Rust
+  ML --> Rust
+  K -->|tiered segments| Rust
+  ML --> PG
+  classDef access fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+  classDef database fill:#dcfce7,stroke:#15803d,color:#14532d
+  class Browser,Clients,TLS,Web access
+  class State,PG,Cache,Rust database

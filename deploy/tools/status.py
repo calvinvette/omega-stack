@@ -12,10 +12,12 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 if __package__:
+    from . import identity
     from .alerts import INBOX, IssueInbox
     from .registry import Registry, register, registration_settings
     from .workspace import BASE, DEMO_RECORDS, PERMISSIONS, Views, principal
 else:
+    import identity
     from alerts import INBOX, IssueInbox
     from registry import Registry, register, registration_settings
     from workspace import BASE, DEMO_RECORDS, PERMISSIONS, Views, principal
@@ -32,6 +34,8 @@ views = Views(DATABASE) if UPSTREAM else None
 
 
 def can_receive(actor):
+    if identity.present(actor):
+        return {'notifications.manage', 'errors.read'} <= set(PERMISSIONS.get('operator', ()))
     permissions = PERMISSIONS.get(actor, ())
     return (actor == 'operator' and 'errors.read' in permissions and 'notifications.manage' in permissions
             and principal('Bearer ' + os.getenv('HOSTUI_STACK_TOKEN', '')) == actor)
@@ -99,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get('Origin')
         path = self.path.partition('?')[0]
         if (UPSTREAM and origin in ('capacitor://localhost', 'https://localhost') and
-                (path.startswith('/v1/workspaces/') or path == '/api/solutions/omega-stack/pipeline.readiness')):
+                (path.startswith('/v1/workspaces/') or path == '/api/solutions/omega-stack/pipeline.readiness'
+                 or (path == '/api/identity' and self.command == 'GET'))):
             return origin
         return None
 
@@ -134,7 +139,10 @@ class Handler(BaseHTTPRequestHandler):
         self.log_message('%s %s', self.command, code)
 
     def actor(self):
-        return principal(self.headers.get('Authorization', ''))
+        headers = self.headers.get_all('Authorization', [])
+        if len(headers) != 1:
+            return None
+        return principal(headers[0]) or (identity.authenticate(headers[0]) if UPSTREAM else None)
 
     def do_POST(self):
         if not registry:
@@ -150,7 +158,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.reply(400, {})
         if self.path == INBOX and self.command == 'POST':
-            return self.notifications(role, data)
+            if 'notifications.manage' not in PERMISSIONS.get(identity.role_of(role), ()):
+                return self.reply(403, {})
+            return self.notifications(identity.owner(role), data)
         if self.path.startswith(BASE):
             return self.reply(*views.handle(role, self.command, self.path, data))
         if self.path != '/v1/registrations' or self.command != 'POST':
@@ -182,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.load(response)
         except (HTTPError, OSError, ValueError):
             return self.reply(503, {})
-        allowed = DEMO_RECORDS.get(self.actor(), ())
+        allowed = DEMO_RECORDS.get(identity.role_of(self.actor()), ())
         self.reply(200, [item for item in data if item.get('recordId') in allowed])
 
     def notifications(self, role, data):
@@ -236,22 +246,29 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {})
         if path == '/' or path.startswith('/assets/'):
             return self.serve_asset(path)
-        role = self.actor()
+        if path == '/api/identity':
+            config = identity.public_config()
+            return self.reply(200, config) if config else self.reply(404, {})
+        actor = self.actor()
+        role = identity.role_of(actor)
         if role not in PERMISSIONS:
             return self.reply(403, {})
         permissions = PERMISSIONS[role]
         if 'errors.read' in permissions and os.getenv('HOSTUI_AIRFLOW_TASK_URL'):
             permissions += ('airflow.open',)
         if path == INBOX:
-            return self.reply(*inbox.status(role))
+            if 'notifications.manage' not in permissions:
+                return self.reply(403, {})
+            return self.reply(*inbox.status(identity.owner(actor)))
         if path.startswith(('/v1/workspaces/demo/runs/', '/v1/workspaces/demo/errors')):
             return self.run_projection(path, permissions)
         if path.startswith(BASE):
-            return self.reply(*views.handle(role, 'GET', path))
+            return self.reply(*views.handle(actor, 'GET', path))
         if path in ('/api/registry', '/v1/workspaces/stack/solutions'):
             revision, _ = registry.snapshot()
             available = 'stack.execute' in permissions and registered()
             return self.reply(200, {'workspace': 'stack', 'principal': role, 'permissions': permissions,
+                                    **({'subject': actor.subject} if isinstance(actor, identity.Actor) else {}),
                                     'demoRecordIds': DEMO_RECORDS.get(role, ()),
                                     'entries': [{**MANIFEST, 'digest': DIGEST}] if available else [], 'revision': revision})
         if path == '/v1/workspaces/demo/locations' and 'locations.read' in permissions and registered():
