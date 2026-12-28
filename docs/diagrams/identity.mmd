@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant App as HostUI
+  participant Web as Web gateway
+  participant Id as Keycloak
+  participant Store as Saved views
+  App->>Web: GET /api/identity
+  Web-->>App: Issuer, client and public origins
+  App->>Id: Authorization code with PKCE and TOTP
+  Id-->>App: Access token for Stack
+  App->>Web: Request views with bearer token
+  Web->>Id: Introspect with confidential client
+  Id-->>Web: Session, subject, audience and roles
+  alt Active verified Stack account
+    Web->>Web: Check permission for this action
+    Web->>Store: Read by issuer and subject or explicit share
+    Store-->>Web: Query definitions and versions
+    Web-->>App: Authorized data in current role scope
+  else Wrong audience, revoked or unassigned
+    Web-->>App: Deny access
+  end

@@ -1,0 +1,21 @@
+sequenceDiagram
+  participant Runtime as Pipeline
+  participant Gateway as Stack gateway
+  participant State as SQLite registry
+  participant UI as HostUI
+  Runtime->>Gateway: POST load with runtime token and digest
+  Gateway->>State: Validate generation and store event, lease and outbox
+  Gateway-->>Runtime: 202 after durable acceptance
+  loop While running
+    Runtime->>Gateway: Renew the same instance with next sequence
+  end
+  UI->>Gateway: Discover permitted solutions
+  Gateway->>State: Check current lease and revision
+  Gateway->>Runtime: Read and compare live manifest
+  Gateway-->>UI: Return authorized package
+  UI->>Gateway: Request pipeline.readiness
+  Gateway->>Gateway: Recheck actor, lease and package
+  Gateway->>Runtime: Probe readiness
+  Runtime-->>Gateway: Database check result
+  Gateway-->>UI: Status only
+  Note over Runtime,State: Unload or expiry removes availability

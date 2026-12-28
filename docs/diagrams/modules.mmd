@@ -1,0 +1,19 @@
+flowchart LR
+  M[Makefile] --> C[config-manager<br/>and manifest]
+  M --> Local[deploy / local]
+  M --> Cluster[deploy / k8s]
+  Compose[compose.yml] --> Local
+  Compose --> Cluster
+  Local --> Images[Container builds]
+  Images --> Tools[deploy / tools]
+  Tools --> Status[status.py]
+  Status --> I[identity and workspace]
+  Status --> R[registry and alerts]
+  Tools --> Lake[branch, lake and sharing]
+  Lake -. optional .-> Neon[deploy / neon]
+  Images --> Spark[dags and spark_pipelines]
+  Images --> Open[deploy / opensharing]
+  M --> Checks[scripts / verify-*]
+  Checks --> Agent[deploy / agents]
+  classDef runtime fill:#dcfce7,stroke:#15803d,color:#14532d
+  class Status,I,R,Lake,Spark,Open,Agent runtime

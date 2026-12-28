@@ -47,6 +47,11 @@ def resources(name, registry):
         fields.update(KAFKA_ADVERTISED_LISTENERS='INTERNAL://kafka:29092',
                       KAFKA_LISTENERS='INTERNAL://:29092,CONTROLLER://:9093',
                       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP='INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT')
+    if name == 'mlflow':
+        fields['MLFLOW_SERVER_ALLOWED_HOSTS'] = (
+            '127.0.0.1:5000,localhost:5000,mlflow:5000,mlflow.$(POD_NAMESPACE):5000,'
+            'mlflow.$(POD_NAMESPACE).svc:5000,mlflow.$(POD_NAMESPACE).svc.cluster.local:5000,'
+            '${MLFLOW_SERVER_ALLOWED_HOSTS:-}')
     if name == 'opensharing':
         fields['SERVER_PUBLIC_URL'] = CONFIG['openSharingUrl']
         fields['AWS_ENDPOINT_URL_S3'] = CONFIG['openSharingFileEndpoint']
@@ -85,6 +90,8 @@ def resources(name, registry):
     values = [{'name': k, 'value': expand(v)} for k, v in fields.items()]
     env = [{'name': 'CFG_' + k, 'valueFrom': {'secretKeyRef': {'name': 'omega-env', 'key': k}}}
            for k in sorted(keys)]
+    if name == 'mlflow':
+        env.append({'name': 'POD_NAMESPACE', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.namespace'}}})
     if 'SPARK_LOCAL_IP' in fields:
         env.append({'name': 'POD_IP', 'valueFrom': {'fieldRef': {'fieldPath': 'status.podIP'}}})
     container['env'] = env + values

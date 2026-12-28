@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Run the shared agent verification client with only its own database credential."""
+import json
+import os
+import subprocess
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify(engine):
+    # Resolve the active Compose project without printing the interpolated secrets.
+    config = json.loads(subprocess.check_output(
+        [engine, 'compose', 'config', '--format', 'json'], cwd=ROOT))
+    services = config['services']
+    password = quote(services['agent-init']['environment']['AGENT_DATABASE_PASSWORD'], safe='')
+    settings = {
+        'AGENT_DATABASE_URI': f'postgresql://omega_agent:{password}@postgres:5432/omega_agent',
+        'MLFLOW_TRACKING_URI': services['pipeline']['environment']['MLFLOW_TRACKING_URI'],
+        'MLFLOW_DISABLE_TELEMETRY': 'true',
+    }
+    args = [engine, 'run', '--rm', '-i', '--network', config['networks']['default']['name']]
+    for name in settings:
+        args.extend(['--env', name])
+    args.extend([services['mlflow']['image'], 'python', '-', 'verify'])
+    with (ROOT / 'deploy/agents/omega_agent.py').open('rb') as program:
+        subprocess.run(args, stdin=program, env={**os.environ, **settings}, check=True)
+
+
+if __name__ == '__main__':
+    verify(os.environ.get('CONTAINER_ENGINE', 'podman'))
