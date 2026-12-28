@@ -13,7 +13,8 @@ COPY --from=ui /build/dist /app/hostui
 COPY --from=ui /build/src/pipeline/r1.json /app/r1.json
 RUN pip install --no-cache-dir 'kafka-python==2.3.3'
 COPY deploy/tools/status.py deploy/tools/registry.py deploy/tools/workspace.py deploy/tools/alerts.py /app/
-RUN install -d -o 65532 -g 65532 -m 0750 /var/lib/omega-hostui
+RUN chmod 0444 /app/*.py /app/r1.json \
+    && install -d -o 65532 -g 65532 -m 0750 /var/lib/omega-hostui
 ENV HOSTUI_DB=/var/lib/omega-hostui/registry.sqlite
 USER 65532:65532
 CMD ["python3", "/app/status.py"]
