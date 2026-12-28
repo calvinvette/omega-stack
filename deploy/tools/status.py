@@ -13,11 +13,11 @@ from urllib.request import Request, urlopen
 
 if __package__:
     from .alerts import INBOX, IssueInbox
-    from .registry import Registry, register
+    from .registry import Registry, register, registration_settings
     from .workspace import BASE, DEMO_RECORDS, PERMISSIONS, Views, principal
 else:
     from alerts import INBOX, IssueInbox
-    from registry import Registry, register
+    from registry import Registry, register, registration_settings
     from workspace import BASE, DEMO_RECORDS, PERMISSIONS, Views, principal
 
 UPSTREAM = os.getenv('PIPELINE_HEALTH_URL')
@@ -262,9 +262,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    token = os.getenv('HOSTUI_RUNTIME_TOKEN')
+    if not UPSTREAM and token:
+        # Fail before advertising readiness. An exception in the worker alone leaves HTTP alive.
+        registration_settings(os.environ)
     server = ThreadingHTTPServer(('0.0.0.0', 3000 if UPSTREAM else 8000), Handler)
     stop = Event()
-    token = os.getenv('HOSTUI_RUNTIME_TOKEN')
     brokers = os.getenv('KAFKA_BOOTSTRAP_SERVERS')
     workers = []
     if registry and brokers:

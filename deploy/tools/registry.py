@@ -113,11 +113,22 @@ class Registry:
             producer.close(timeout=2)
 
 
+def registration_settings(env):
+    try:
+        generation = int(env.get('HOSTUI_GENERATION') or 1)
+        interval = int(env.get('HOSTUI_RENEW_SECONDS') or 5)
+        lease = int(env.get('HOSTUI_LEASE_SECONDS') or 30)
+    except ValueError:
+        raise ValueError('Registration settings must be integers') from None
+    if not 0 < generation < 2**63:
+        raise ValueError('Invalid installation generation')
+    if not 0 < interval < lease <= 2**31 - 1:
+        raise ValueError('Heartbeat interval must be positive and shorter than the lease (max 2147483647s)')
+    return generation, interval
+
+
 def register(url, token, digest, stop):
-    generation = int(os.getenv('HOSTUI_GENERATION') or 1)
-    interval = int(os.getenv('HOSTUI_RENEW_SECONDS') or 5)
-    if not 0 < interval < int(os.getenv('HOSTUI_LEASE_SECONDS') or 30):
-        raise ValueError('Heartbeat interval must be positive and shorter than the lease')
+    generation, interval = registration_settings(os.environ)
     instance, event = uuid4().hex, uuid4().hex
     sequence = 1
     operation = 'load'
