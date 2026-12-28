@@ -466,6 +466,7 @@ services:
       retries: 20
 
   pipeline:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: deploy/Pipeline.Containerfile
@@ -508,6 +509,20 @@ services:
       retries: 10
 
   web:
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - |
+          from urllib.request import urlopen
+          for path in ('/', '/health'):
+              with urlopen('http://127.0.0.1:3000' + path, timeout=5) as response:
+                  assert response.status == 200 and response.read(1)
+      interval: 15s
+      timeout: 12s
+      retries: 6
     build:
       context: .
       dockerfile: deploy/Web.Containerfile
