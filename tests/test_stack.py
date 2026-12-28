@@ -70,6 +70,18 @@ class StackTests(unittest.TestCase):
                 self.assertNotIn('PGPASSWORD', str(c))
             self.assertTrue(all(v['name'] in claims for v in pod.get('volumes', [])))
 
+    def test_python_healthchecks_survive_podman_compose(self):
+        import shlex
+        for service in ('pipeline', 'web'):
+            with self.subTest(service=service):
+                # Podman's Compose API splits whitespace in CMD arguments, including Python code.
+                check = kube.STACK['services'][service]['healthcheck']['test']
+                self.assertEqual(check[0], 'CMD-SHELL')
+                executable, option, program = shlex.split(check[1])
+                self.assertEqual((executable, option), ('python3', '-c'))
+                compile(program, '<healthcheck>', 'exec')
+                self.assertIn('/health', program)
+
     def test_local_exposure_and_order(self):
         stages = {name: idx for idx, stage in enumerate(kube.CONFIG['stages']) for name in stage}
         for name, service in kube.STACK['services'].items():
