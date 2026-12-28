@@ -8,7 +8,7 @@ Omega Stack is a development platform for building data pipelines, running machi
 
 | Component | Purpose |
 | --- | --- |
-| PostgreSQL | Stores application records and hosts separate metadata databases for Airflow and MLflow. |
+| PostgreSQL | Stores application records and hosts separate databases for Airflow, MLflow and agent memory. |
 | PostGIS | Adds spatial types and queries to PostgreSQL for mapping locations, measuring distances, and finding features within an area. |
 | pgvector | Stores embeddings in PostgreSQL and finds similar records by vector distance. |
 | Neo4j Community | Models relationships as a graph and supports queries that follow connections between entities. |
@@ -24,7 +24,7 @@ Omega Stack is a development platform for building data pipelines, running machi
 | Apache Kafka | Streams events between producers and consumers. The Aiven tiered storage plugin moves closed log segments to RustFS while the broker keeps active segments locally. |
 | Apache Spark and Spark Connect | The Spark master assigns work to workers. Spark Connect lets Python clients and Airflow submit jobs to the cluster remotely. |
 | Apache Airflow | Schedules and monitors workflows. The [example DAG](dags/spark_delta_pipeline.py) runs a Spark pipeline that writes a Delta table. |
-| MLflow | Tracks experiment parameters, metrics, and results. It stores run metadata in PostgreSQL and artifacts such as model files in RustFS. |
+| MLflow 3.19.0 | Tracks experiments and nested agent tool calls, hosts the Skills Registry and serves RustFS artifacts. [Agent memory and tracing](deploy/agents/README.md) use a separate PostgreSQL login for opt-in memory. |
 | Unity Catalog OSS | Provides a catalog API for organizing and discovering data assets by catalog, schema, and table. The example Spark pipeline uses Spark’s own catalog by default. |
 
 ### Sharing and application services
@@ -53,7 +53,9 @@ make dev
 
 `make install` uses uv to set up the test and deployment tools. `make dev` generates local credentials in `.env`, builds the images and starts the services.
 
-Wait for the four initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered topic and HostUI event topics (`kafka-init`), and prepare Airflow’s database and administrator account (`airflow-init`).
+Wait for the five initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered topic and HostUI event topics (`kafka-init`), prepare Airflow (`airflow-init`) and provision the `omega_agent` database and login (`agent-init`).
+
+Run `make verify-agents` to check a draft Skill upload and retrieval, nested tool traces and memory isolation on the running stack. For an existing installation, follow the [MLflow upgrade and rollback guide](deploy/README.md#upgrading-mlflow) before starting the new image.
 
 Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to stop the stack and retain its volumes.
 
@@ -61,7 +63,7 @@ Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to s
 
 Published ports default to `127.0.0.1`. Set `STACK_BIND_ADDRESS=0.0.0.0` in `.env` to listen on all IPv4 interfaces, or set it to a specific address on the host. Use the host’s LAN or VPN address when connecting. Limit access to trusted clients with your host firewall or VPN access rules. Spark Connect, Kafka and some HTTP endpoints are available without client authentication.
 
-Set `KAFKA_ADVERTISED_HOST` to the LAN address for clients on `KAFKA_PORT` (default `9092`) and `KAFKA_VPN_ADVERTISED_HOST` to the VPN address for clients on `KAFKA_VPN_PORT` (default `19092`). Set `MLFLOW_SERVER_ALLOWED_HOSTS` to a comma-separated list of client-facing addresses if needed, including `localhost`, `127.0.0.1` and `mlflow` for local and internal clients. Set `SHARING_FILE_ENDPOINT`, `OPENSHARING_PUBLIC_URL` and `OPENSHARING_FILE_ENDPOINT` to URLs the intended recipients can reach.
+Set `KAFKA_ADVERTISED_HOST` to the LAN address for clients on `KAFKA_PORT` (default `9092`) and `KAFKA_VPN_ADVERTISED_HOST` to the VPN address for clients on `KAFKA_VPN_PORT` (default `19092`). Add only the extra client-facing Host headers to `MLFLOW_SERVER_ALLOWED_HOSTS`, including the port, for example `192.168.1.10:5000`. Compose includes local and internal hosts. Set `SHARING_FILE_ENDPOINT`, `OPENSHARING_PUBLIC_URL` and `OPENSHARING_FILE_ENDPOINT` to URLs the intended recipients can reach.
 
 For an existing checkout, run `./scripts/config-manager init` to generate any missing credentials, including `REDIS_PASSWORD`. Apply `.env` changes by running `podman compose up -d --force-recreate` (or `docker compose up -d --force-recreate` with Docker).
 

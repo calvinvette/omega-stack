@@ -12,10 +12,10 @@ sh deploy/local/stack.sh init
 ./scripts/config-manager status
 sh deploy/local/stack.sh up
 sh deploy/local/stack.sh ps
-podman compose logs rustfs-init branch-init kafka-init airflow-init
+podman compose logs rustfs-init branch-init kafka-init airflow-init agent-init
 ```
 
-The four initialization jobs should exit with code 0. Bucket creation precedes lakeFS, MLflow, Spark and Kafka. The database initializes before Airflow migrations and the branch utility. `branch-init` creates the lakeFS repository and commits sample data. `kafka-init` creates the tiered topic and both HostUI event topics. `airflow-init` migrates the metadata database and creates the initial administrator if absent. The [Stack solution](HOSTUI.md) checks the pipeline database. Check the other services separately.
+The five initialization jobs should exit with code 0. `agent-init` provisions the dedicated `omega_agent` memory login and database on both new and existing clusters. Bucket creation precedes lakeFS, MLflow, Spark and Kafka. The database initializes before Airflow migrations and the branch utility. `branch-init` creates the lakeFS repository and commits sample data. `kafka-init` creates the tiered topic and both HostUI event topics. `airflow-init` migrates the metadata database and creates the initial administrator if absent. The [Stack solution](HOSTUI.md) checks the pipeline database. Check the other services separately.
 
 ## Services and defaults
 
@@ -23,7 +23,7 @@ All published Compose ports bind to `127.0.0.1`. Service names are DNS names ins
 
 | Component | Host port | Container endpoint and role |
 |---|---:|---|
-| PostgreSQL 17 | 5432 | `postgres:5432` hosts `omega`, `mlflow` and `airflow`. Only the application database starts with PostGIS and pgvector. |
+| PostgreSQL 17 | 5432 | `postgres:5432` hosts `omega`, `mlflow`, `airflow` and `omega_agent`. Only the application database starts with PostGIS and pgvector. |
 | RustFS | 9000, 9001 | `rustfs:9000` handles path-style S3 in `us-east-1`. The web console uses 9001. |
 | lakeFS 1.89.0 | 8000 | `lakefs:8000` serves the UI, REST API and S3 gateway. Its local metadata store uses `lakefs-data`. |
 | [OpenSharing Server](opensharing/README.md) | 8090 | `opensharing:8090` runs the official provider, activation and recipient APIs. |
@@ -33,9 +33,35 @@ All published Compose ports bind to `127.0.0.1`. Service names are DNS names ins
 | Unity Catalog OSS 0.8 | 8080 | `unity-catalog:8080` provides a separate catalog API. Its database and data directories persist. The example uses Spark's own catalog. |
 | Spark 4.2 | 8081 | The master listens at `spark://spark-master:7077` with UI on 8080. `spark-worker` executes tasks. Clients use `sc://spark-connect:15002`. |
 | Airflow 2.11 | 8088 | `airflow-webserver:8080` and `airflow-scheduler` use LocalExecutor, shared logs and `spark_default` for Spark Connect. |
-| MLflow 3.10 | 5000 | `mlflow:5000` tracks runs in PostgreSQL and serves artifacts from the `mlflow` RustFS bucket. Override `MLFLOW_PORT` if port 5000 is busy. |
+| MLflow 3.19.0 | 5000 | `mlflow:5000` stores runs, traces and registry metadata in PostgreSQL and serves Skills and other artifacts from RustFS. Override `MLFLOW_PORT` if port 5000 is busy. |
 | Pipeline | 8001 | `pipeline:8000/health` checks PostGIS and vector queries. The image includes psycopg and the Spark Connect client. Pass `SPARK_CONNECT_URL` to `SparkSession.builder.remote()`. |
 | HostUI | 3000 | `web:3000` serves the shell, authorized API and registration endpoint. `/health` returns the pipeline readiness probe. |
+
+## Agent clients
+
+Use `http://mlflow:5000` inside Compose or `http://127.0.0.1:5000` from the workstation. The pinned full image supports the Skills Registry (MLflow 3.18 or newer). The development server uses one HTTP worker with background job execution disabled. Tool tracing and Skill registration work without the job executor. For a LAN or VPN endpoint, include the exact `host:port` in `MLFLOW_SERVER_ALLOWED_HOSTS`. Host checks do not authenticate callers. Keep this service private.
+
+`make verify-agents` runs an ephemeral client using the same image and project network. It verifies a draft Skill artifact, nested redacted tool spans and scoped memory, including deletion. The client gets `MLFLOW_TRACKING_URI` and an `AGENT_DATABASE_URI` built from `AGENT_DATABASE_PASSWORD`. It needs neither the PostgreSQL administrator credential nor storage keys. `agent-init` grants the `omega_agent` login only CONNECT on its memory database and USAGE and CREATE on its public schema. Review existing cluster-wide PUBLIC grants separately. It refuses unrelated roles or databases with the same name. Changing the password in `.env` alone cannot rotate an existing login.
+
+See the [agent adapter](agents/README.md) for opt-in retrieval and storage, tracing a model's tool calls and the Gortex synchronization and Hindsight Local Memory TODOs. The adapter runs in the calling application. Keep database credentials out of browser clients and model inputs.
+
+## Upgrading MLflow
+
+1. Preserve the previous release, private configuration and pinned image. Run `make configure-setup-ci` to generate the agent secret. Add the port to existing client-facing host entries. Rebuild the tools image with `make docker-build SERVICES=branch-init`, then run `podman compose run --rm --no-deps -T agent-init` against the running PostgreSQL service. Pull the new image with `podman compose pull mlflow`.
+2. Quiesce MLflow writers, preserve the matching RustFS bucket and take a private database archive. Rehearse the migration and restore on an isolated PostgreSQL 17 copy. The following commands stop only MLflow and check the archive contents.
+
+```sh
+set -eu
+umask 077
+backup=$(mktemp -d "$HOME/omega-mlflow-XXXXXXXX")
+podman compose stop mlflow
+podman compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -Fc mlflow' > "$backup/mlflow.dump"
+podman compose exec -T postgres pg_restore --list < "$backup/mlflow.dump" >/dev/null
+(cd "$backup" && sha256sum mlflow.dump > SHA256SUMS && sha256sum -c SHA256SUMS)
+```
+
+3. After a successful restore rehearsal, run `podman compose up -d --no-deps --no-build mlflow`. The server migrates its backend schema on startup. Check `/version`, read an existing experiment and run `make verify-agents` before resuming writes.
+4. To roll back, stop MLflow and retain any newer records separately. Restore the archive with `pg_restore --exit-on-error --single-transaction` into an empty database owned by the original user. From `postgres`, with writers disconnected, rename the upgraded database aside and the restored copy to `mlflow` in one transaction. Restore the matching artifacts if necessary. Start only MLflow from the previous release with its original configuration and check existing records. An older server needs its matching schema. Leave the shared PostgreSQL and RustFS volumes in place.
 
 ## Storage and processing
 

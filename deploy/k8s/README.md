@@ -1,6 +1,6 @@
 # Deploying to Kubernetes
 
-[settings.yaml](settings.yaml) defines ports, persistent claims, the recipient gateway and startup order. [render.py](render.py) combines those settings with the root Compose file to generate native Kubernetes YAML. No Compose provider, host bind mounts or environment files are required on cluster nodes. The renderer emits 16 single-replica Deployments, four Jobs, 15 Services and nine persistent volume claims. Images package SQL, PySpark transformations, the Airflow DAG and bootstrap scripts.
+[settings.yaml](settings.yaml) defines ports, persistent claims, the recipient gateway and startup order. [render.py](render.py) combines those settings with the root Compose file to generate native Kubernetes YAML. No Compose provider, host bind mounts or environment files are required on cluster nodes. The renderer emits 17 single-replica Deployments, five Jobs, 16 Services and 11 persistent volume claims. Images package SQL, PySpark transformations, the Airflow DAG and bootstrap scripts.
 
 ## Prepare
 
@@ -31,6 +31,12 @@ kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" get deployments,jobs,services,
 `deploy-image` builds and pushes the eight project images. `deploy` applies six stages and waits for rollout or Job completion at each stage. Use the staged installer for a new cluster. The combined render is intended for review, schema validation and deployment systems that manage dependencies. Namespace-local DNS provides `postgres`, `rustfs`, `lakefs`, `kafka`, `spark-master` and other client addresses. Kafka uses `kafka:29092` and no host listener. Pod service-account token mounts are disabled.
 
 Jobs have immutable pod templates. Before changing an initializer image, confirm the old Job completed, archive its logs and delete just the relevant completed Job in the chosen namespace. Run the installer again. After rotating a secret restart affected Deployments and coordinate credentials with each stateful system. Inspect `kubectl describe pod`, `kubectl logs job/branch-init` or `kubectl logs deployment/delta-sharing` in the selected namespace on failure.
+
+## Agent clients
+
+Stage 1 runs `agent-init` after PostgreSQL becomes ready. Use the rebuilt tools image and generate `AGENT_DATABASE_PASSWORD` with `make configure-setup-ci`. For upgrades, follow the [MLflow backup and rollback procedure](../README.md#upgrading-mlflow) using a scaled-down MLflow Deployment and a private database backup. Keep the PostgreSQL and RustFS claims.
+
+The MLflow 3.19.0 service accepts `http://mlflow:5000` and `http://mlflow.<namespace>.svc.cluster.local:5000`. Inside a trusted client Pod, use the same MLflow image as the Deployment. Supply only the `AGENT_DATABASE_PASSWORD` key from `omega-env` via `secretKeyRef`. For the generated hexadecimal password, declare `AGENT_DATABASE_URI` as `postgresql://omega_agent:$(AGENT_DATABASE_PASSWORD)@postgres:5432/omega_agent` after that key and `MLFLOW_TRACKING_URI` as `http://mlflow:5000`. Run `kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" exec -i <client-pod> -- python - verify < deploy/agents/omega_agent.py` from the checkout to verify [agent memory, tool traces and the Skills Registry](../agents/README.md).
 
 ## Consume and administer
 

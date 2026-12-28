@@ -288,19 +288,36 @@ services:
       --config segment.ms=300000 --config segment.bytes=16777216
       --config local.retention.ms=3600000 --config retention.ms=604800000
 
+  agent-init:
+    image: omega-tools:local
+    entrypoint: ["psql", "-X", "-w", "-f", "/opt/omega/agent-init.sql"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-omega}
+      PGDATABASE: ${POSTGRES_DB:-omega}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?required}
+      AGENT_DATABASE_PASSWORD: ${AGENT_DATABASE_PASSWORD:?run_config-manager_init}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v3.10.0-full
+    image: ghcr.io/mlflow/mlflow:v3.19.0-full@sha256:12f5b73739987707dd1aad93c2d8b7d6cac0a12afd3562d183ecfc38ac4b216b
     environment:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?missing_RUSTFS_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?missing_RUSTFS_SECRET_KEY}
       MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
       MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_FLASK_SERVER_SECRET_KEY:?missing_MLFLOW_SECRET_KEY}
-      MLFLOW_SERVER_ALLOWED_HOSTS: ${MLFLOW_SERVER_ALLOWED_HOSTS:-}
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER:-omega}:${POSTGRES_PASSWORD:?missing_POSTGRES_PASSWORD}@postgres/mlflow
+      MLFLOW_SERVER_ALLOWED_HOSTS: 127.0.0.1:5000,localhost:5000,mlflow:5000,host.containers.internal:5000,host.docker.internal:5000,127.0.0.1:${MLFLOW_PORT:-5000},localhost:${MLFLOW_PORT:-5000},${MLFLOW_SERVER_ALLOWED_HOSTS:-}
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+      MLFLOW_DISABLE_TELEMETRY: "true"
     command: >-
       mlflow server
       --host 0.0.0.0
       --port 5000
-      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER:-omega}:${POSTGRES_PASSWORD:?missing_POSTGRES_PASSWORD}@postgres/mlflow
+      --workers 1
+      --serve-artifacts
       --artifacts-destination s3://${RUSTFS_MLFLOW_BUCKET:-mlflow}
     ports:
       - "${STACK_BIND_ADDRESS:-127.0.0.1}:${MLFLOW_PORT:-5000}:5000"

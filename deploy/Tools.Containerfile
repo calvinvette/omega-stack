@@ -6,6 +6,6 @@ COPY deploy/tools/requirements.txt /opt/omega/
 RUN uv venv --python 3.12 /opt/venv \
  && uv pip install --no-cache --python /opt/venv/bin/python -r /opt/omega/requirements.txt
 WORKDIR /opt/omega
-COPY deploy/tools/*.py ./
+COPY deploy/tools/*.py deploy/tools/agent-init.sql ./
 USER 65532:65532
 ENTRYPOINT ["python", "branch.py"]

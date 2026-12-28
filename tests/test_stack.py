@@ -4,7 +4,7 @@ import runpy
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'deploy/tools'))
@@ -69,6 +69,59 @@ class StackTests(unittest.TestCase):
             if c['name'] == 'delta-sharing':
                 self.assertNotIn('PGPASSWORD', str(c))
             self.assertTrue(all(v['name'] in claims for v in pod.get('volumes', [])))
+
+    def test_mlflow_and_private_agent_store(self):
+        services = kube.STACK['services']
+        server = services['mlflow']
+        self.assertRegex(server['image'], r'^ghcr.io/mlflow/mlflow:v3\.19\.0-full@sha256:[a-f0-9]{64}$')
+        self.assertIn('--serve-artifacts', server['command'])
+        self.assertIn('--artifacts-destination s3://', server['command'])
+        self.assertNotIn('PASSWORD', server['command'])
+        self.assertIn('@postgres/mlflow', server['environment']['MLFLOW_BACKEND_STORE_URI'])
+        self.assertEqual(server['environment']['MLFLOW_SERVER_ENABLE_JOB_EXECUTION'], 'false')
+        hosts = server['environment']['MLFLOW_SERVER_ALLOWED_HOSTS'].split(',')
+        for host in ('127.0.0.1', 'localhost', 'mlflow', 'host.containers.internal', 'host.docker.internal'):
+            self.assertIn(host + ':5000', hosts)
+        self.assertNotIn('*', ''.join(hosts))
+        self.assertIn('${MLFLOW_SERVER_ALLOWED_HOSTS:-}', hosts)
+        self.assertIn('agent-init', services)
+        self.assertEqual(services['agent-init']['depends_on']['postgres']['condition'], 'service_healthy')
+        self.assertEqual([name for name, spec in services.items() if 'AGENT_DATABASE_PASSWORD' in str(spec)],
+                         ['agent-init'])
+
+    def test_cluster_agent_job_and_tracking_hosts(self):
+        server = kube.STACK['services']['mlflow']
+        docs = {doc['metadata']['name']: doc for doc in kube.render('registry.test/ns')
+                if doc['kind'] in ('Deployment', 'Job')}
+        self.assertEqual(docs['agent-init']['kind'], 'Job')
+        bootstrap = docs['agent-init']['spec']['template']['spec']['containers'][0]
+        self.assertIn({'name': 'CFG_AGENT_DATABASE_PASSWORD', 'valueFrom': {'secretKeyRef': {
+            'name': 'omega-env', 'key': 'AGENT_DATABASE_PASSWORD'}}}, bootstrap['env'])
+        tracking = docs['mlflow']['spec']['template']['spec']['containers'][0]
+        self.assertEqual(tracking['image'], server['image'])
+        self.assertNotIn('PASSWORD', str(tracking['args']))
+        env = {item['name']: item for item in tracking['env']}
+        self.assertEqual(env['POD_NAMESPACE']['valueFrom']['fieldRef']['fieldPath'], 'metadata.namespace')
+        self.assertIn('mlflow.$(POD_NAMESPACE).svc.cluster.local:5000', env['MLFLOW_SERVER_ALLOWED_HOSTS']['value'])
+        self.assertIn('$(CFG_MLFLOW_SERVER_ALLOWED_HOSTS)', env['MLFLOW_SERVER_ALLOWED_HOSTS']['value'])
+
+    def test_agent_verifier_passes_only_client_settings_by_name(self):
+        verifier = runpy.run_path(str(ROOT / 'scripts/verify-agents'))
+        config = {'networks': {'default': {'name': 'my-stack_default'}}, 'services': {
+            'mlflow': {'image': 'pinned-image'},
+            'agent-init': {'environment': {'AGENT_DATABASE_PASSWORD': 'a@b/c', 'PGPASSWORD': 'admin-secret'}},
+            'pipeline': {'environment': {'MLFLOW_TRACKING_URI': 'http://mlflow:5000'}},
+        }}
+        with patch('subprocess.check_output', return_value=json.dumps(config)), patch('subprocess.run') as run:
+            verifier['verify']('podman')
+        call = run.call_args
+        self.assertEqual(call.args[0], ['podman', 'run', '--rm', '-i', '--network', 'my-stack_default',
+                                       '--env', 'AGENT_DATABASE_URI', '--env', 'MLFLOW_TRACKING_URI',
+                                       '--env', 'MLFLOW_DISABLE_TELEMETRY', 'pinned-image', 'python', '-', 'verify'])
+        self.assertEqual(call.kwargs['env']['AGENT_DATABASE_URI'],
+                         'postgresql://omega_agent:a%40b%2Fc@postgres:5432/omega_agent')
+        self.assertEqual(call.kwargs['env']['MLFLOW_TRACKING_URI'], 'http://mlflow:5000')
+        self.assertTrue(call.kwargs['check'])
 
     def test_python_healthchecks_survive_podman_compose(self):
         import shlex
