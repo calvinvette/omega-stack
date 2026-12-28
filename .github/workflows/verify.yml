@@ -3,6 +3,24 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the standalone Stack solution
+        run: |
+          python3 scripts/config-manager init
+          docker compose build pipeline
+      - name: Check the packaged solution without credentials or a database
+        run: |
+          docker run --rm --workdir /app --entrypoint python3 omega-stack-pipeline:local -c '
+          import status
+          assert status.registry is None
+          assert status.MANIFEST["action"] == "pipeline.readiness"
+          print(status.DIGEST)'
   sharing:
     runs-on: ubuntu-latest
     timeout-minutes: 20

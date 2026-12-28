@@ -5,3 +5,4 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY deploy/pgvector.sql /docker-entrypoint-initdb.d/01-pgvector.sql
 COPY deploy/postgis.sql /docker-entrypoint-initdb.d/02-postgis.sql
+RUN chmod 0444 /docker-entrypoint-initdb.d/01-pgvector.sql /docker-entrypoint-initdb.d/02-postgis.sql

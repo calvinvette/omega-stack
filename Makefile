@@ -3,7 +3,7 @@ CONFIG_SCRIPT ?= ./scripts/config-manager
 CONTAINER_ENGINE ?= podman
 export CONTAINER_ENGINE
 PY := .venv/bin/python
-SRC := deploy/tools deploy/opensharing/start.py deploy/k8s/render.py tests scripts/config-manager scripts/verify-sharing scripts/verify-opensharing dags
+SRC := deploy/tools deploy/local/build.py deploy/opensharing/start.py deploy/k8s/render.py tests scripts/config-manager scripts/verify-sharing scripts/verify-opensharing dags
 .PHONY: help install configure-init configure-setup configure-setup-ci configure-status configure-edit configure-update dev docker-run docker-build docker-tag docker-push docker-build-push deploy-image deploy render test test-cov lint lint-fix format type-check quality clean down verify-sharing
 
 help: ## List commands
@@ -28,7 +28,7 @@ dev: configure-init ## Start the local stack
 down: ## Stop services while keeping volumes
 	sh deploy/local/stack.sh down
 docker-build: ## Build local images with the selected engine
-	$(CONTAINER_ENGINE) compose build
+	python3 deploy/local/build.py $(SERVICES)
 docker-run: dev ## Build and start containers
 docker-tag: ## Tag images for REGISTRY
 	sh deploy/k8s/images.sh tag

@@ -34,7 +34,7 @@ Omega Stack is a development platform for building data pipelines, running machi
 | Delta Sharing endpoint | Gives clients read-only access to the committed sample locations table through the Delta Sharing protocol on port `8085`. |
 | OpenSharing Server | Lets providers create shares, grant access, and issue recipient profiles on port `8090`. Publishing a table requires scoped storage credentials. |
 | Pipeline service | Provides a Python runtime for application code and checks that PostgreSQL can execute spatial and vector queries. |
-| Web status page | Displays the pipeline service’s readiness at [localhost:3000](http://127.0.0.1:3000). |
+| HostUI gateway | Serves the analysis workspace at [localhost:3000](http://127.0.0.1:3000) and the [registered Stack solution](deploy/HOSTUI.md) for pipeline readiness. |
 
 ## Database and dataset branches
 
@@ -44,7 +44,7 @@ Omega Stack is a development platform for building data pipelines, running machi
 
 ## Start locally
 
-Install Podman with Compose or export `CONTAINER_ENGINE=docker` for Docker Compose. Run these commands from the checkout.
+Install Podman with a Docker Compose v2 provider or export `CONTAINER_ENGINE=docker` for Docker Compose with BuildKit. Initialize the `omega-hostui` sibling submodule or set `HOSTUI_SOURCE` to its checkout. The web image builds HostUI with Node.js 26. Run these commands from the Stack checkout.
 
 ```sh
 make install
@@ -53,7 +53,7 @@ make dev
 
 `make install` uses uv to set up the test and deployment tools. `make dev` generates local credentials in `.env`, builds the images and starts the services.
 
-Wait for the four initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered Kafka topic (`kafka-init`), and prepare Airflow’s database and administrator account (`airflow-init`).
+Wait for the four initialization jobs to exit successfully. They create the storage buckets (`rustfs-init`), seed the lakeFS repository (`branch-init`), configure the tiered topic and HostUI event topics (`kafka-init`), and prepare Airflow’s database and administrator account (`airflow-init`).
 
 Run `make verify-sharing` to test the Delta Sharing client. Use `make down` to stop the stack and retain its volumes.
 
@@ -68,6 +68,7 @@ For an existing checkout, run `./scripts/config-manager init` to generate any mi
 ## Guides
 
 - [Services, local operation, security and persistence](deploy/README.md)
+- [HostUI registration, credentials and trial walkthrough](deploy/HOSTUI.md)
 - [PostgreSQL and Delta branches, managed Lakebase and Delta Sharing](deploy/BRANCHES.md)
 - [OpenSharing Server, catalog configuration and recipient grants](deploy/opensharing/README.md)
 - [Kubernetes deployment and validation](deploy/k8s/README.md)

@@ -17,6 +17,7 @@ ports:
   pipeline: [8000]
   web: [3000]
 claims:
+  hostui-state: 2Gi
   postgres-data: 10Gi
   redis-data: 2Gi
   rustfs-data: 50Gi
