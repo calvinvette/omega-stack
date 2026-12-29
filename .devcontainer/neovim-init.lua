@@ -1,11 +1,8 @@
--- NeoVim DevContainer starter config for omega-stack.
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.loop.fs_stat(lazypath) then
-  vim.fn.system({"git", "clone", "--filter=blob:none", "https://github.com/folke/lazy.nvim.git", lazypath})
+-- Retain the previous `nvim -u .devcontainer/neovim-init.lua` entry point.
+-- The shared image preinstalls Mason, language servers and the :Omega command.
+local shared = '/opt/omega/config/init.lua'
+if vim.fn.filereadable(shared) == 1 then
+  dofile(shared)
+else
+  vim.notify('Open the Stack DevContainer for the shared Omega editor configuration.', vim.log.levels.WARN)
 end
-vim.opt.rtp:prepend(lazypath)
-
-require("lazy").setup({
-  { "williamboman/mason.nvim", config = true },
-  { "williamboman/mason-lspconfig.nvim" },
-})
