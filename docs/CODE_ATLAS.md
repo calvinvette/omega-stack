@@ -21,6 +21,7 @@ Cluster deployments use private Service names. On a workstation the external TLS
 | Private values | [Manifest](../config/config-manifest.json), [manager](../scripts/config-manager) | Generate only missing values. Protect existing keys and backup compatibility. |
 | Containers | [Compose](../compose.yml), [local tools](../deploy/local/), [Kubernetes](../deploy/k8s/) | Check both renderings and the Platform TLS catalog. Keep setup jobs idempotent. |
 | Gateway and runtime | [Status handler](../deploy/tools/status.py), [registry](../deploy/tools/registry.py) | Maintain the same reviewed digest in the package, approval and HostUI client. |
+| AskΩ | [Conversation store](../deploy/tools/ask.py), [policy](../deploy/tools/ask_policy.py), [agent and MCP](../deploy/tools/ask_agent.py) | Check [role grants, configuration and data flow](../deploy/ASK_OMEGA.md). Verify the owner, all source IDs and the agent on every continuation. |
 | Individual access | [Identity](../deploy/tools/identity.py), [views](../deploy/tools/workspace.py), [alerts](../deploy/tools/alerts.py) | Exercise owner isolation, revocation, transient failures and retry. |
 | Processing | [Airflow DAG](../dags/spark_delta_pipeline.py), [pipeline](../spark_pipelines/) | A smoke run writes Delta data. Use a disposable target. |
 | Versioned data | [Branch tool](../deploy/tools/branch.py), [lake](../deploy/tools/lake.py), [optional Neon](../deploy/neon/) | Validate both PostgreSQL and lakeFS state. |

@@ -30,8 +30,12 @@ Use the hostname on the external certificate. The [deployment guide](DEPLOYMENT.
 | --- | --- |
 | `GET /api/identity` | Public client metadata or 404 when unavailable. No secret. |
 | `POST /v1/registrations` | Runtime load, renew and unload. HTTP 202 means durable acceptance. |
-| `GET /v1/workspaces/stack/solutions` or `GET /api/registry` | Current principal, permissions, revision, allowed record IDs, available entries and optional realm subject. |
+| `GET /v1/workspaces/stack/solutions` or `GET /api/registry` | Current principal, permissions, revision, allowed record IDs, available entries, optional realm subject and an `askScope` digest for authorized AskΩ users. |
 | `GET /api/solutions/omega-stack/pipeline.readiness` | Authorized execution after live registration and manifest checks. |
+| `GET /v1/workspaces/demo/ask` | [AskΩ](../deploy/ASK_OMEGA.md) agent and document catalog, available settings and account defaults. Requires `ask.use` on this and all chat routes. |
+| `POST /v1/workspaces/demo/ask/preferences` | Set the launcher corner or save authorized per-agent options. |
+| `POST /v1/workspaces/demo/ask/turns` | Create or continue a conversation with the current document IDs. Recheck access and revision before saving. |
+| `GET /v1/workspaces/demo/ask/threads` and `GET /v1/workspaces/demo/ask/threads/{id}` | Current owner's accessible threads or turns, optionally `?before=` the returned cursor. |
 | `GET, POST /v1/workspaces/demo/views` | List readable definitions or save an authorized view. |
 | `GET, DELETE /v1/workspaces/demo/views/{id}` | Open or remove a view. Deletion checks the submitted version. |
 | `POST /v1/workspaces/demo/views/{id}/share` | Owner updates the sharing flag at a specific version. |

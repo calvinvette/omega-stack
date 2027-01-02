@@ -9,6 +9,7 @@ Run `make install` then `make quality`. The [workflow](../.github/workflows/veri
 | Approval and lease | [Registry](../tests/test_registry.py), [settings](../tests/test_registration_settings.py) and [trial](../deploy/HOSTUI.md#verify-the-trial). Exercise load, duplicate, renewal, expiry and a mismatched digest. |
 | Authentication and ownership | [Claims](../tests/test_identity.py), [gateway](../tests/test_oidc_gateway.py) and [inbox](../tests/test_alerts.py). Verify wrong audience, expired session, two operators, missing role, invalid configuration, separate machine credentials and allowed native origins. |
 | Data services | [Stack tests](../tests/test_stack.py), [OpenSharing](../tests/test_opensharing.py) and [optional Neon](../tests/test_neon.py). Check initialization on new and retained state separately. |
+| AskΩ | [Agent fixtures](../tests/test_ask_agent.py) exercise HTTP agents, two MCP servers, tool selection and citations. [Gateway tests](../tests/test_oidc_gateway.py) check account isolation, stale revisions, access changes and invalid overrides. Run the Platform container test to reopen a saved conversation after gateway replacement. |
 | Agent policy | [Client tests](../deploy/agents/test_omega_agent.py) cover consent, redaction, retention, scope and nested calls. |
 
 ## Running installation

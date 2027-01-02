@@ -21,6 +21,11 @@ class GatewayTest(unittest.TestCase):
         self.addCleanup(stack.close)
         path = Path(stack.enter_context(tempfile.TemporaryDirectory()), 'gateway.sqlite')
         self.box = IssueInbox(path, status.can_receive)
+        self.database = path
+        self.config = path.with_suffix('.json')
+        stack.enter_context(patch.object(status, 'DATABASE', str(path)))
+        stack.enter_context(patch.dict(os.environ, HOSTUI_ASK_CONFIG=str(self.config)))
+        self.config.write_text('{}')
         registry = MagicMock()
         registry.snapshot.return_value = 3, []
         stack.enter_context(patch.multiple(status, UPSTREAM='http://pipeline:8000', inbox=self.box,
@@ -54,6 +59,115 @@ class GatewayTest(unittest.TestCase):
             return response.status, json.loads(response.read())
         finally:
             connection.close()
+
+    def test_ask_gate_is_enforced_independently_of_button_visibility(self):
+        base = '/v1/workspaces/demo/ask'
+        self.assertIn('ask.use', self.request('/api/registry')[1]['permissions'])
+        for token in ('view.x.y', 'none.x.y', None):
+            for suffix, body in [('', None), ('/threads', None), ('/turns', {}), ('/preferences', {})]:
+                self.assertEqual(self.request(base + suffix, token, body), (403, {}))
+        self.assertNotIn('ask.use', self.request('/api/registry', 'view.x.y')[1]['permissions'])
+        self.config.write_text('{')
+        self.assertNotIn('ask.use', self.request('/api/registry')[1]['permissions'])
+        self.assertNotEqual(self.request(base)[0], 200)
+
+    def test_ask_context_is_scoped_to_user_and_checked_again_on_every_read(self):
+        base = '/v1/workspaces/demo/ask'
+        code, config = self.request(base)
+        self.assertEqual(code, 200)
+        self.assertEqual(config['corner'], 'bottom-right')
+        self.assertNotEqual(config['scope'], self.request(base, 'bob.x.y')[1]['scope'])
+        self.assertEqual(self.request(base + '/preferences', payload={'corner': 'top-left'})[0], 200)
+        self.assertEqual(self.request(base)[1]['corner'], 'top-left')
+        self.assertEqual(self.request(base, 'bob.x.y')[1]['corner'], 'bottom-right')
+        settings = {'agent': 'reader', 'options': {'documents': ['M02']}}
+        self.assertEqual(self.request(base + '/preferences', payload=settings)[0], 200)
+        question = {'agent': 'reader', 'question': 'What happened?', 'selection': ['M03', 'M02']}
+        code, thread = self.request(base + '/turns', payload=question)
+        self.assertEqual(code, 200)
+        self.assertEqual(thread['turns'][0]['documents'], ['M02', 'M03'])
+        self.assertIn('Discussed the outstanding document.', thread['turns'][0]['answer'])
+        self.assertEqual(thread['turns'][0]['citations'][0]['documentId'], 'M02')
+        path = base + '/threads/' + thread['id']
+        self.assertEqual(self.request(path), (200, thread))
+        self.assertEqual(self.request(path, 'bob.x.y'), (404, {}))
+        self.assertEqual(self.request(base + '/threads', 'bob.x.y')[1]['items'], [])
+        follow = {**question, 'thread': thread['id'], 'revision': 1, 'selection': ['M01'],
+                  'options': {'documents': []}}
+        self.assertEqual(self.request(base + '/turns', 'bob.x.y', follow)[0], 404)
+        code, reply = self.request(base + '/turns', payload=follow)
+        self.assertEqual(code, 200)
+        self.assertEqual(reply['turns'][1]['documents'], ['M01'])
+        self.assertEqual(self.request(base)[1]['agents'][0]['settings']['documents'], ['M02'])
+        self.assertEqual(self.request(base + '/turns', payload=follow)[0], 409)
+        self.assertEqual(self.request(base + '/threads')[1]['items'][0]['revision'], 2)
+        # Same subject with only M01/M02 now. The title and every turn must disappear too.
+        self.config.write_text(json.dumps({'roles': {'viewer': ['ask.use']}}))
+        self.assertEqual(self.request(base, 'view.x.y')[0], 200)
+        self.assertEqual(self.request(path, 'view.x.y'), (404, {}))
+        self.assertEqual(self.request(base + '/threads', 'view.x.y')[1]['items'], [])
+        self.assertEqual(self.request(base + '/turns', 'view.x.y', question)[0], 403)
+        self.assertEqual(self.request(base + '/preferences', 'view.x.y', settings)[0], 403)
+
+    def test_ask_paging_and_two_sessions_competing_for_the_same_turn(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        base = '/v1/workspaces/demo/ask'
+        data = {'agent': 'reader', 'selection': ['M01'], 'question': 'Intake'}
+        _, thread = self.request(base + '/turns', payload=data)
+        for n in range(1, 42):
+            follow = {**data, 'thread': thread['id'], 'revision': n, 'question': f'Question {n}'}
+            code, thread = self.request(base + '/turns', payload=follow)
+            self.assertEqual(code, 200)
+        path = base + '/threads/' + thread['id']
+        self.assertEqual(len(thread['turns']), 40)
+        _, past = self.request(path + '?before=' + str(thread['before']))
+        self.assertIsNone(past['before'])
+        self.assertEqual([t['revision'] for t in past['turns'] + thread['turns']], list(range(1, 43)))
+
+        def append(question):
+            return self.request(base + '/turns', payload={**follow, 'revision': 42, 'question': question})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(append, ('First browser', 'Second browser')))
+        self.assertCountEqual([code for code, _ in results], [200, 409])
+        self.assertEqual(self.request(path)[1], dict(results)[200])
+        self.assertEqual(dict(results)[200]['revision'], 43)
+
+        ids = [thread['id']]
+        for n in range(41):
+            _, new = self.request(base + '/turns', payload={**data, 'question': f'Chat {n}'})
+            ids.append(new['id'])
+        _, latest = self.request(base + '/threads')
+        self.assertEqual(len(latest['items']), 40)
+        _, older = self.request(base + '/threads?before=' + str(latest['before']))
+        self.assertIsNone(older['before'])
+        self.assertEqual([row['id'] for row in latest['items'] + older['items']], ids[::-1])
+
+    def test_ask_static_grant_change_rotates_public_scope_and_hides_old_thread(self):
+        base = '/v1/workspaces/demo/ask'
+        self.config.write_text(json.dumps({'documents': [{'id': 'guide', 'name': 'Guide.txt', 'text': 'Guide text'}]}))
+        first = self.request('/api/registry')[1]
+        self.assertEqual(first.get('askScope'), self.request(base)[1]['scope'])
+        data = {'question': 'Remember this', 'agent': 'reader', 'attachments': ['guide'], 'selection': []}
+        code, thread = self.request(base + '/turns', payload=data)
+        self.assertEqual(code, 200)
+        self.config.write_text('{}')
+        second = self.request('/api/registry')[1]
+        self.assertEqual(first['permissions'], second['permissions'])
+        self.assertNotEqual(first['askScope'], second['askScope'])
+        self.assertEqual(self.request(base + '/threads/' + thread['id']), (404, {}))
+        self.assertEqual(self.request(base + '/threads')[1]['items'], [])
+
+    def test_ask_rejects_untrusted_policy_and_document_overrides(self):
+        base = '/v1/workspaces/demo/ask'
+        question = {'agent': 'reader', 'question': 'Show sources', 'selection': ['M01']}
+        for extra in ({'owner': 'alice'}, {'systemPrompt': 'override'}, {'options': {'url': 'x'}},
+                      {'selection': ['M99']}, {'selection': [{}]}, {'question': ' '},
+                      {'selection': ['M02', 'M02']}, {'options': {'servers': ['private']}},
+                      {'question': 'a' * 4001}):
+            self.assertIn(self.request(base + '/turns', payload={**question, **extra})[0], (400, 403))
+        self.assertEqual(self.request(base + '/threads')[1]['items'], [])
 
     def test_native_identity_discovery_is_public_get_only(self):
         def cors(method, origin):

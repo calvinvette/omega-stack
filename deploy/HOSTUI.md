@@ -34,10 +34,15 @@ The installer checks the project and writes a private `identity.json` into the p
 
 Use the registered HTTPS origin and choose **Sign in**. Verify email and enroll a time-based authenticator. Grant `stack-operator` or `stack-viewer` by realm UUID. The owner key is issuer plus subject. Linking a provider in the account console preserves ownership. Two operators have different private views and inboxes. Existing token-owned records are never silently reassigned. An operator must have authenticated recently for a new issue to be delivered. An existing receipt survives a restart. Factory grants do not authorize Stack actions.
 
+## Enable document conversations
+
+The same gateway serves [AskΩ](ASK_OMEGA.md). Operators can try the local reader without model credentials. For an agent, mount its private configuration and service credentials on `web` only. The gateway stores conversations and preferences in `hostui-state`.
+
 ## Verify the trial
 
 - Use the HTTPS origin and the assigned operator role. For a standalone trial open [HostUI](http://127.0.0.1:3000/) on the host and submit the operator token in **Solutions**. Expect a single **Omega Stack** entry. Choose **Check pipeline** and look for **Pipeline ready**. The public `/health` probe returns only a status. Registration and execution each require their own permission.
 - Save a query in **Worklist**, share it and open the link in a separate browser or tablet. Sign in with a viewer account or the standalone viewer token. Confirm the limited rows and absence of the readiness action. Stop sharing or delete the query. The other client should close it at its next refresh.
+- As an operator select **Intake confirmation** and open **Ω**. Ask about the review. Inspect the citation, reconnect and reopen the thread in **Chat history**. Verify a viewer cannot open the dialog under the default policy.
 - Open **Map**. Look for **PostGIS · Demo observations** and four timestamped fixes. The service uses fictional coordinates and filters by authorized record IDs. The offline coordinate plot remains available without a Google key.
 - In **Pipeline monitor**, clear **Active only**, opt into pipeline alerts and choose **Replay R1 alert** twice. The first permitted delivery records one issue. **Review R1** opens the worklist filtered to `corr-7`. The replay exercises delivery for a historical resolved error. Normal observation queues unresolved errors only.
 - On a disposable trial, stop `pipeline` and confirm the entry disappears while the other panels keep working. Restart it and verify the new lease. An abrupt exit expires after the lease duration. Keep the state volume to test gateway restarts.

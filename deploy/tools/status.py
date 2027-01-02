@@ -12,11 +12,12 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 if __package__:
-    from . import identity
+    from . import ask, identity
     from .alerts import INBOX, IssueInbox
     from .registry import Registry, register, registration_settings
     from .workspace import BASE, DEMO_RECORDS, PERMISSIONS, Views, principal
 else:
+    import ask
     import identity
     from alerts import INBOX, IssueInbox
     from registry import Registry, register, registration_settings
@@ -152,11 +153,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {})
         try:
             length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 8192:
+            limit = 65536 if self.path.startswith(ask.BASE + '/') else 8192
+            if not 0 < length <= limit:
                 return self.reply(400, {})
             data = json.loads(self.rfile.read(length))
         except (ValueError, RecursionError):
             return self.reply(400, {})
+        if self.path.startswith(ask.BASE + '/'):
+            return self.reply(*ask.handle(DATABASE, role, self.command, self.path, data, self.actor))
         if self.path == INBOX and self.command == 'POST':
             if 'notifications.manage' not in PERMISSIONS.get(identity.role_of(role), ()):
                 return self.reply(403, {})
@@ -256,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
         permissions = PERMISSIONS[role]
         if 'errors.read' in permissions and os.getenv('HOSTUI_AIRFLOW_TASK_URL'):
             permissions += ('airflow.open',)
+        if path == ask.BASE or path.startswith(ask.BASE + '/'):
+            return self.reply(*ask.handle(DATABASE, actor, 'GET', self.path))
         if path == INBOX:
             if 'notifications.manage' not in permissions:
                 return self.reply(403, {})
@@ -265,10 +271,13 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith(BASE):
             return self.reply(*views.handle(actor, 'GET', path))
         if path in ('/api/registry', '/v1/workspaces/stack/solutions'):
+            extra, ask_scope = ask.registry_access(actor)
+            permissions += extra
             revision, _ = registry.snapshot()
             available = 'stack.execute' in permissions and registered()
             return self.reply(200, {'workspace': 'stack', 'principal': role, 'permissions': permissions,
                                     **({'subject': actor.subject} if isinstance(actor, identity.Actor) else {}),
+                                    **({'askScope': ask_scope} if ask_scope else {}),
                                     'demoRecordIds': DEMO_RECORDS.get(role, ()),
                                     'entries': [{**MANIFEST, 'digest': DIGEST}] if available else [], 'revision': revision})
         if path == '/v1/workspaces/demo/locations' and 'locations.read' in permissions and registered():
