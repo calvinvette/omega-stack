@@ -5,7 +5,8 @@ flowchart TB
   Web -->|introspect| Id[Omega Identity]
   Web --> Pipeline[Registered pipeline]
   Web <--> K[Kafka]
-  Web --> State[(HostUI state)]
+  Web --> State[(HostUI state<br/>and AskΩ chats)]
+  Web -. AskΩ .-> Remote[Approved agents<br/>and MCP servers]
   Pipeline --> PG[(PostgreSQL<br/>PostGIS and pgvector)]
   TLS --> Data[Data services]
   Data --> PG
